@@ -1,0 +1,455 @@
+# Concord — 多 Agent 契约驱动开发工作流 · 使用说明书
+
+> 一句话理解：**Concord = 4 个专职 AI 角色 + 一份"契约"（意图锁 + 约束清单）+ 自动分级 + 你拍板的决策点**。
+> 你只管提需求、在关键节点确认，其余规划/实施/审查/总结交给不同角色协作完成，且执行绝不会跑偏。
+
+---
+
+## 目录
+
+0. [先看这个：核心概念](#0-先看这个核心概念)
+1. [适用环境与前置条件](#1-适用环境与前置条件)
+2. [安装部署](#2-安装部署)
+3. [模拟使用场景](#3-模拟使用场景)
+4. [详细使用步骤（端到端）](#4-详细使用步骤端到端)
+5. [命令参考](#5-命令参考)
+6. [模型分层配置详解](#6-模型分层配置详解)
+7. [与 spec-superflow 的对比](#7-与-spec-superflow-的对比)
+8. [常见问题 FAQ](#8-常见问题-faq)
+9. [插件文件结构](#9-插件文件结构)
+10. [代码审查规范（内置 + 自定义）](#10-代码审查规范内置-自定义)
+11. [升级与维护](#11-升级与维护)
+
+---
+
+## 0. 先看这个：核心概念
+
+不用懂原理，记住这四件事就能用：
+
+### 0.1 四个角色（agent）
+
+| 角色 | 干什么 | 用什么模型档 | 你能看到它 |
+|---|---|---|---|
+| **planner-reviewer** | 规划方案 + 审核方案（同一个人，但两个阶段） | opus（最强） | 出方案文档、问你"理解对不对" |
+| **implementer** | 真正写代码（TDD 驱动） | sonnet（平衡） | 改文件、跑测试 |
+| **code-reviewer** | 代码审查，挑毛病 | opus（最强） | 出审查报告，有 blocker 打回 |
+| **summarizer** | 写阶段总结（增量记忆） | haiku（最轻） | 出总结文档 |
+
+> 模型档是"档位别名"，具体用哪个模型由你 cc switch 决定，换模型只改一处（见第 6 节）。
+
+### 0.2 契约桥接（防跑偏的关键）
+
+规划阶段和实施阶段最容易"脱节"——规划写得很好，实施时 AI 顺手就改了不该改的地方（scope creep）。Concord 用两样东西焊死：
+
+- **意图锁**：planner 在方案顶部写一句话，锁定"这次到底要干什么、不干什么"。
+  例：`## 意图锁：为图片添加水印，不改动压缩流程`
+  implementer 开工前必读，任何偏离意图的"顺手改动"必须停下来问你。
+- **约束清单**：tasks.md 每个任务带"硬约束"字段（性能 / 兼容性 / 安全），implementer 每完成一项对照检查，不满足不算做完。
+
+### 0.3 四个决策点
+
+| 决策点 | 出现的时机 | 你要做什么 |
+|---|---|---|
+| **DP1 需求确认** | 规划前 | planner 复述它理解的你的需求，你说"对"或"不对" |
+| **DP2 终审方案** | 方案定稿后 | 看方案文档，确认方向对不对 |
+| **DP3 确认实施** | 实施前 | 确认实施方案，可以动手了 |
+| **DP4 批次确认** | 实施过程中（仅 L/XL 大需求） | 每批任务做完暂停，你说"继续"才走下一批 |
+
+> DP2/DP3 由 Claude Code 的 `plan` 模式强制停顿保证，不是靠 AI 自觉。
+
+### 0.4 分级路由（S/M/L/XL）
+
+你不用自己判断需求大小，`triage` 技能自动判：
+
+| 级别 | 判据（影响文件数 / 是否跨模块） | 走的流程 |
+|---|---|---|
+| **S** | 改 1~2 个文件、不跨模块 | 直接实施 → 审查（无决策点） |
+| **M** | 改少量文件、单模块内 | DP1 → 规划 → 实施 → 审查 |
+| **L** | 跨模块、多个文件、需设计 | 完整 14 步（DP1~DP4） |
+| **XL** | 大型重构 / 新子系统 | 完整 14 步 + 多轮迭代 + 强制总结 |
+
+---
+
+## 1. 适用环境与前置条件
+
+- **IDE**：CLion（用 CC GUI 插件）或 VSCode（用 Claude Code 扩展）。两者共享 `~/.claude/`，agent 配置通用。
+- **必需**：**cc switch**——把 opus/sonnet/haiku 三档映射到你手上的真实模型（见第 6 节）。
+- **可选依赖（由安装脚本处理，不固定版本）**：
+  - **Superpowers**：提供 TDD / 系统化调试 / 代码审查技能。安装脚本会按需 `git clone` 其 skills（取最新）。
+  - 装不上时，安装脚本会停下问你要「自己手动装」还是「下载源码包后从本地继续」，详见根目录 `INSTALL.md`。
+
+> 验证：在 CC GUI 的对话框问"你有哪些技能"，应能看到 `test-driven-development`、`requesting-code-review` 等 Superpowers 技能（若已装），以及 `project-init`、`triage`（Concord 自带）。
+
+> 注：Concord 与项目语言无关，C++/Go/Python/JS 等任意语言的项目都能用，以上验证步骤与语言无关。
+
+---
+
+## 2. 安装部署
+
+> **一句话**：在插件根目录执行 `bash scripts/install.sh` 即可，或把根目录的 `INSTALL.md` 交给任意 Agent 自动装。CC GUI 外壳过滤了 `/plugin` 命令，所以**不走** `/plugin install`，统一用「复制文件到 `~/.claude/`」方式。
+
+### 2.1 推荐：一键安装脚本
+
+```bash
+# 在 Concord 插件根目录（即 INSTALL.md 所在目录）下执行
+bash scripts/install.sh
+```
+
+脚本会：① 复制 `agents/skills/commands/references/usr` 到 `~/.claude/`；② 检测 Superpowers，**已装则跳过**，未装则自动 `git clone` 并复制其 `skills/`；③ 提示重启。
+
+### 2.2 让 Agent 自动装（最省事）
+
+把插件根目录的 **`INSTALL.md`** 交给任意 Agent（Claude / CodeBuddy / 其他），说"按 INSTALL.md 安装 Concord"，它就会执行等价步骤并帮你验证。
+
+### 2.3 已加载插件时升级 / 重装
+
+若 Concord 已部分加载，输入 `/install-concord` 即可（逻辑同 2.1）。
+
+### 2.4 前置依赖
+
+| 依赖 | 用途 | 安装 |
+|---|---|---|
+| **Superpowers** | TDD / 系统化调试 / 代码审查技能 | 安装脚本自动拉取（已装则跳过） |
+
+### 2.5 重启生效
+
+新复制的 agent / skill / command 需要**重启 CLion 的 CC GUI 面板**（或 Claude Code）才能加载。重启后输入 `/`，应能看到 `/concord`、`/concord-summary`、`/concord-review`、`/concord-decision-test`、`/install-concord`。
+
+> 完整的手动安装、升级、卸载步骤见插件根的 **`INSTALL.md`**。
+
+---
+
+## 3. 模拟使用场景
+
+下面用两个虚拟项目场景演示（Concord 与项目语言无关，C++/Go/Python/JS 等任意语言都适用）。
+
+### 虚拟项目：ImgTool
+一个图片处理命令行工具，语言不限（假设是某个团队内部的通用工具）。
+
+### 场景 A：S 级 —— 给 ImgTool 加 `--version` 参数
+
+**你输入：**
+```
+/concord 给 ImgTool 的命令行入口加一个 --version 参数，打印当前版本号
+```
+
+**实际发生：**
+1. `triage` 判定为 **S**（只改命令行入口一个文件，不跨模块）。
+2. 走 S 级路径：planner-reviewer 几乎不介入，直接派 **implementer** 改代码（TDD：先写个断言版本号输出的小测试，再加实现）。
+3. 改完派 **code-reviewer** 审查。
+
+**你要做：** 基本不用管。如果想看过程，implementer 会汇报改了哪个文件、测试是否通过。
+
+**预期结果：** `--version` 能打印版本号，无编译警告，code-reviewer 通过。
+
+---
+
+### 场景 B：L 级 —— 给 ImgTool 增加批量图片压缩功能
+
+**你输入：**
+```
+/concord 给 ImgTool 增加批量压缩图片的功能，支持指定压缩质量、输出目录、并发数
+```
+
+**实际发生（完整链路）：**
+
+```
+[1] 你输入需求
+     ↓
+[2] triage 判级 → L（跨模块：参数解析 + 新建压缩引擎 + 改 IO/并发）
+     ↓
+[3] planner-reviewer 开工检查 → 首次用，自动跑 project-init：
+     · 创建 .concord/project.md（技术栈：语言版本 / 框架 / 构建工具）
+     · 建 docs/concord/ 工作流文档树（00需求 / 01规划 / 02实施 / 03审查 / 04总结）
+     ↓
+[4] ◆ DP1 需求确认
+     planner 复述："我的理解：新增批量压缩，输入是质量/输出目录/并发数，
+     输出是压缩后的图片。不改变单图处理流程、不动上传逻辑。对吗？"
+     → 你回复："对"
+     ↓
+[5] 规划：planner 产出（落在 `docs/concord/01规划/`）
+     · 02_提案.md（为什么做）
+     · 03_设计.md（顶部带"意图锁：为图片添加批量压缩，不改动单图处理流程"）
+     · 04_任务.md（每个任务带"硬约束"，如：压缩后不得明显失真 / 不破坏原图 EXIF 信息）
+     ↓
+[6] planner 自审（结构化评审，不通过打回重做）
+     ↓
+[7] ◆ DP2 终审方案 → 你看 03_设计.md，确认方向
+     ↓
+[8] 实施方案细化：tasks 拆到可勾选步骤
+     ↓
+[9] 实施前审核
+     ↓
+[10] ◆ DP3 确认实施 → 你说"可以"
+     ↓
+[11] implementer 实施：
+     · 开工先读 03_设计.md 的"意图锁"
+     · 按 TDD：先写失败测试（压缩后文件大小应小于原图且可正常打开）
+     · 每完成一个 task 对照"硬约束"检查
+     · 每 3~5 个任务一批，◆ DP4 批次确认：汇报"本批完成 X，下一批改 Y"
+       → 你回复"继续"
+     ↓
+[12] code-reviewer 审查：五维度（正确性/健壮性/边界/并发安全/构筑），有 blocker 打回 implementer
+     ↓
+[13] 你喊 /concord-summary → summarizer 读上次总结，只追加本次新增
+     ↓
+[14] Concord 自管归档（快照存入 .concord/archive/）
+```
+
+**你要做：**
+- DP1 回复"对"
+- DP2 看方案文档，确认
+- DP3 说"可以"
+- DP4（每批）说"继续"
+- 最后喊 `/concord-summary`
+
+**预期结果：** 批量压缩功能可用、单图处理流程未受影响、有总结文档、变更被 Concord 归档到 `.concord/archive/`。
+
+---
+
+## 4. 详细使用步骤（端到端）
+
+以场景 B 为例，一步步照着做：
+
+### 步骤 1：打开项目与 CC GUI
+在 CLion（或任意装了 Claude Code 扩展的 IDE）打开你的项目，确保 CC GUI 面板已加载（能看到对话框）。
+
+### 步骤 2：启动工作流
+在对话框输入：
+```
+/concord 给 ImgTool 增加批量图片压缩功能，支持指定压缩质量、输出目录、并发数
+```
+回车后，主 agent 会加载 `triage` 技能判级。
+
+### 步骤 3：看分级结果
+CC GUI 会显示类似：`[triage] 判定级别：L（跨模块，多文件）`。
+> 觉得判错？直接说"这其实是 M 级"，主 agent 会调整路径。
+
+### 步骤 4：首次使用 —— 自动初始化（仅第一次）
+如果是项目第一次用 Concord，planner-reviewer 会检测到没有 `.concord/project.md`，自动运行 `project-init`：
+- 它创建 `.concord/project.md` 技术栈模板
+- 提示你确认技术栈（语言版本 / 框架 / 构建工具）
+
+**你要做：** 确认或补充技术栈信息，回车继续。
+
+### 步骤 5：◆ DP1 需求确认
+planner 复述理解的需求 + 边界（"涉及 X，不涉及 Y"）。
+**你要做：** 回复 `对` / `没错` / 或直接说哪里理解错了。
+
+### 步骤 6：看规划方案 + ◆ DP2
+planner 产出 `02_提案.md` / `03_设计.md`（含意图锁）/ `04_任务.md`（含硬约束），都落在项目的 `docs/concord/01规划/` 下。
+**你要做：** 打开 design.md 看方案，确认方向后说 `确认` / `可以`。
+
+### 步骤 7：◆ DP3 确认实施
+方案细化后，planner 提示"可以开始实施了"。
+**你要做：** 说 `开始` / `确认`。
+
+### 步骤 8：实施与 ◆ DP4（L/XL 才有）
+implementer 开始改代码。L/XL 级会分批：
+- 每批做完汇报进度
+- **你要做：** 回复 `继续` 走下一批；发现方向偏了说 `停`。
+
+### 步骤 9：代码审查
+实施完，code-reviewer 自动介入（或在 M/S 级由主流程触发）。它会出审查报告：
+- 有 **blocker**（必须改）：打回 implementer 修复后重审
+- 只有建议（suggestion）：你可忽略
+
+**你要做：** 看审查报告，决定接受建议或让 AI 改。
+
+### 步骤 10：阶段总结
+随时（推荐每个需求做完）输入：
+```
+/concord-summary
+```
+summarizer 读上一份总结，只追加本次新增，输出到 `docs/concord/04总结/` 下（文件以 `00_` 前缀 + 日期命名，便于排序）。
+
+### 步骤 11：归档（可选）
+Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需外部 OpenSpec。
+
+---
+
+## 5. 命令参考
+
+| 命令 | 作用 | 何时用 |
+|---|---|---|
+| `/concord <需求>` | 启动完整工作流（triage 判级 → 按级别委派 agent → 遇决策点停下） | 提任何开发需求时 |
+| `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
+| `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
+
+> 命令名带 `concord-` 前缀，避免与 Claude Code 内置命令（如 `/review` 审 PR）冲突。
+
+---
+
+## 6. 模型分层配置详解
+
+agent 里写的 `model: opus` 是**档位别名**，不是具体模型。真正映射在 **cc switch** 里：
+
+```
+在 cc switch 的供应商配置（env）中填：
+ANTHROPIC_DEFAULT_OPUS_MODEL    = 你最强的模型（如 glm-4.6 / claude-opus-4-...）
+ANTHROPIC_DEFAULT_SONNET_MODEL  = 平衡模型（如 glm-4.5-air / claude-sonnet-...）
+ANTHROPIC_DEFAULT_HAIKU_MODEL   = 轻量模型（如 glm-4-flash / claude-haiku-...）
+```
+
+**好处：** 今天用国产模型、明天换 Claude 官方、后天换别的，**只改这三行**，4 个 agent 配置一个字都不用动。
+
+**验证：** 在 CC GUI 跑一个需求，看 planner/reviewer 是否用了 opus 档的模型、implementer 是否用了 sonnet 档。若 agent 启动报"模型解析错误"，说明 cc switch 三档没配好。
+
+---
+
+## 7. 与 spec-superflow 的对比
+
+| | spec-superflow | Concord |
+|---|---|---|
+| 架构 | 单 agent + 9 skill 状态机 | 4 agent 多角色 + 契约桥接 |
+| 模型分层 | ❌ 单模型 | ✅ opus/sonnet/haiku 三档 |
+| 权限隔离 | ❌ 靠提示词 | ✅ tools/permissionMode 硬隔离 |
+| 分级路由 | ❌ 靠人判断 | ✅ triage 技能自动判 S/M/L/XL |
+| 契约桥接 | ✅ SHA256 哈希校验 | ✅ 意图锁 + 约束清单（轻量版） |
+| 跨平台 | ✅ 7 平台 | ❌ Claude Code 专有 |
+| 适用 | 跨平台团队 | 主力 Claude Code、在乎模型成本、要权限隔离的开发者 |
+
+**一句话定位：** spec-superflow 是"跨平台通用款"，Concord 是"Claude Code 深度款"——用专有特性换来模型分层和角色硬隔离，适合像你这样主力 Claude Code 且在乎模型费用的开发者。
+
+---
+
+## 8. 常见问题 FAQ
+
+**Q：CC GUI 里没有 `/plugin` 命令，怎么装？**
+A：CC GUI（codemoss 外壳）过滤了 `/plugin`。改用本地复制法（见第 2 节），直接把 agent/skill/command 文件复制到 `~/.claude/`。
+
+**Q：项目第一次用 Concord 会怎样？**
+A：planner-reviewer 开工检查 `.concord/project.md`，不存在就自动跑 `project-init` 初始化（创建技术栈模板 + 建 `docs/concord/` 工作流文档树），然后提示你确认技术栈。
+
+**Q：换模型要改很多地方吗？**
+A：只改 cc switch 的三档映射（第 6 节那三行），agent 配置不动。
+
+**Q：总结怎么触发？会不会每次从头重写？**
+A：主动喊 `/concord-summary`。summarizer 会先读上一份总结，只追加本次新增，开头注明承接哪份，形成连续记忆链。
+
+**Q：审核不通过怎么办？**
+A：打回原 agent 并附带结构化评审意见（可行性/完整性/风险/遗漏项），最多 2 轮；第 3 轮升级由你介入。
+
+**Q：分级判错了怎么办？**
+A：triage 靠主 agent 自动判。若频繁判错，可在 `triage` 技能里加用户确认环节（目前默认不确认，先跑两周看准不准）。
+
+**Q：实施时 AI 想顺手重构别的代码怎么办？**
+A：意图锁 + 硬约束会拦。implementer 开工前读意图锁，任何偏离意图的改动必须停下问你；每任务的硬约束不满足不算完成。
+
+**Q：Superpowers 能升级吗？**
+A：Superpowers 不走 npm，只能从 GitHub 获取。你网络挡 GitHub 时，手动下载 zip 再复制 `skills/` 目录即可（OpenSpec 升级则一条 `npm update -g`）。
+
+---
+
+## 9. 插件文件结构
+
+```
+concord/
+├── .claude-plugin/
+│   └── plugin.json              # 插件元数据（name/version/description + 依赖声明）
+├── INSTALL.md                   # ★ 安装入口：Agent 读它即可自动安装（含手动/卸载步骤）
+├── scripts/
+│   └── install.sh               # ★ 一键安装脚本（复制本体 + 自动拉取 Superpowers）
+├── agents/                      # 4 个 subagent
+│   ├── planner-reviewer.md      # 规划+审核（opus，写文档 acceptEdits，含 DP1/意图锁/硬约束）
+│   ├── implementer.md           # 实施（sonnet，全工具，acceptEdits，读意图锁+DP4+约束对照）
+│   ├── code-reviewer.md         # 审查（opus，只读，按 review-standards 规范审查）
+│   └── summarizer.md            # 总结（haiku，只读+写文档，增量记忆）
+├── skills/
+│   ├── project-init/            # 项目自动初始化（创建 .concord/project.md + 文档树）
+│   │   └── SKILL.md
+│   ├── triage/                  # 需求分级判定 S/M/L/XL
+│   │   └── SKILL.md
+│   ├── review-standard/         # 改写 review 规范（覆盖 / 追加 / 定点改 / 重置 / 模板生成）
+│   │   └── SKILL.md
+│   └── install-concord/         # ★ 已加载插件时 /install-concord 重装或升级
+│       └── SKILL.md
+├── commands/
+│   ├── concord.md               # /concord 启动工作流
+│   ├── concord-summary.md       # /concord-summary 增量总结
+│   ├── concord-review.md        # /concord-review 代码审查
+│   └── concord-decision-test.md # /concord-decision-test 决策交互自测（唯一测试命令）
+├── references/
+│   ├── workflow-guide.md        # 工作流详细指南（14 步 + 各级路径 + 契约机制）
+│   ├── review-standards.md      # 内置多语言 review 规范（通用维度 + C/C++/Java/Python/Node/Go）
+│   └── confirm-words.md         # 文字决策词表（确认/修改/中止，灵活匹配）
+├── usr/                         # ★ 用户区：集中存放 team 规范等用户数据（升级时不覆盖）
+│   └── review-standards/        # 规范仓库，用于存放强制层 _team.md（由你创建）
+│       └── README.md            # 本目录说明
+├── .gitignore                   # 忽略系统垃圾与本地临时文件
+└── README.md                    # 本说明书
+```
+
+> 注：Superpowers 是**可选依赖**，由 `scripts/install.sh` 在装 Concord 时按需处理：**已装则跳过**；未装且网络可用则 `git clone` 最新源码并复制其 `skills/` 到 `~/.claude/skills/`；若网络失败则**停下询问用户**（由你手动下载源码包或自行安装），**不内嵌、不固定版本、不静默降级**。Concord 自身的 skill 与 Superpowers 的 skill 命名不冲突，可共存于 `~/.claude/skills/`。
+
+---
+
+## 10. 代码审查规范（内置 + 自定义）
+
+Concord 的代码审查（`/concord-review` 或自动触发）默认依据一份**语言中立、与代码格式无关**的规范，聚焦正确性、健壮性、安全与可维护性等实质问题。
+
+### 10.1 内置规范
+`references/review-standards.md` 包含：
+- **通用维度**：正确性、错误处理、资源管理、并发与线程安全、安全（注入 / 密钥 / 输入校验）、接口契约、依赖与供应链、测试覆盖、性能瓶颈。
+- **语言专属关注点**（不涉及缩进 / 括号等格式）：C/C++（内存与所有权、未定义行为、整数溢出）、Java（空指针、异常粒度、资源与并发集合）、Python（None / 异常 / 可变默认参数 / 反序列化安全）、Node.js/JS（Promise / 未处理 rejection / 事件循环阻塞 / 依赖审计）、Go（error 显式处理、goroutine 泄漏、channel、context）。
+
+### 10.2 用你自己的规范（两层模型）
+
+Concord 的审查规范是**两层**：
+
+- **强制层 · team 规范**：`~/.claude/usr/review-standards/_team.md`（若存在）。**最高等级、始终强制应用、不可被任何其他层关闭或覆盖。** 用户自定义 / 项目 / 默认 都是它的并列补充。
+- **补充层（仅一层生效）**：
+  - 若当前项目有 `.concord/review-standards.md` → 用它（**只对本项目生效，且屏蔽 usr/ 其他规范、全局、默认**）。
+  - 否则用 `~/.claude/references/review-standards.md`（用户自定义或默认内置）。
+
+即：**team（永远在顶）→ 项目文件（有则用，且屏蔽其他补充）→ 全局/默认**。
+
+#### 规范格式（简单）
+三层规范用同一种简单格式，规则可标「适用语言」或「文件后缀」：
+```markdown
+# Review 规范：<名称>
+## 通用
+- 对所有文件生效的规则
+## 适用语言：C/C++
+- 仅对该语言文件生效
+## 适用后缀：.py
+- 仅对该扩展名文件生效
+```
+`- ` 一条一行，**不涉及代码格式**（缩进/括号/命名大小写）。
+
+#### 自动生成项目模板（最省事）
+"为当前项目生成 review 规范模板" → `review-standard` skill 会：
+1. 探测项目语言（扫描 `*.cpp/*.java/*.py/*.go/*.js/*.ts` 等扩展名 + 读 `CMakeLists.txt`/`go.mod`/`package.json`/`pyproject.toml`/`pom.xml` 等构建文件）。
+2. 自动建好 `<项目根>/.concord/review-standards.md`，内含 `## 通用` + 每种探测语言的 `## 适用语言：X` 空小节 + 示例后缀小节。
+3. 你只需在对应位置填规则。该文件仅对本项目生效。
+
+#### 配置 team 规范（强制、不可覆盖）
+"配置 team 规范：<md路径>" → skill 把规范写入 `~/.claude/usr/review-standards/_team.md`。之后所有项目审查都会应用它，且不可被项目/全局/默认覆盖。
+
+#### 覆盖 / 追加 全局规范（默认补充层）
+全局 `~/.claude/references/review-standards.md` 可被直接改写：
+- **覆盖**："用这个文件**覆盖**内置规范：<路径>" → 整份替换。
+- **追加**："给内置规范**加** Rust 语言" / "**追加**我的规则" → 补差异。
+- 首次改写前自动备份 `pristine.md`，"重置 review 规范" 可恢复。
+
+#### 通用操作
+- 列出 / 查看："列出所有 review 规范" → 显示 team / 项目 / 全局 各层状态与内容。
+- 临时指定（不持久化）："用 Go 规范审查这次" / "这次按 <某文件> 审" → 仅本次生效。
+
+> 项目规范是项目里的真实文件 `.concord/review-standards.md`（随项目版本库走）；team 规范集中在插件 `usr/` 目录。两者都不散落到别处。升级 Concord 时务必排除 `usr/`。
+
+---
+
+## 11. 升级与维护
+
+- **升级 Concord**：重新运行 `bash scripts/install.sh`（或 `/install-concord`）即可。脚本只覆盖同名文件、不删除你 `~/.claude/` 下的其他内容；`usr/` 仅复制同名模板，**不会覆盖**你维护的团队/项目规范。
+- **升级 Superpowers**：重跑安装脚本即会重新 clone 最新版（已装时脚本会跳过，如需强制更新先删 `~/.claude/skills/writing-plans` 再跑）。
+- **升级 Superpowers**：重跑安装脚本即会重新 clone 最新版（已装时脚本会跳过，如需强制更新先删 `~/.claude/skills/writing-plans` 再跑）。
+- **改流程规则**：想调整分级标准改 `skills/triage/SKILL.md`；想改规划模板改 `agents/planner-reviewer.md`；全局生效，所有项目共用。
+- **备份用户规范**：`usr/review-standards/` 下的规范是你的资产，建议随项目或单独备份，重装系统 / 换机器时迁移。
+
+---
+
+## 许可证
+
+MIT

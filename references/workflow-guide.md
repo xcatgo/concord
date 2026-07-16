@@ -1,0 +1,129 @@
+# Concord 工作流指南
+
+## 核心模型：有状态、非连续
+Concord 不是一次性流水线。每次 `/concord` 调用都是一次「状态路由」：读取 `.concord/state.md` → 按当前阶段（phase）与你的输入推进 → 在下一个需要你介入的节点停下。
+- 每个阶段之间都留给你：**阅读生成的文档、手动测试、再输入确认**（如 `ok` / `开始实施` / `review`）。
+- 状态持久化到 `.concord/state.md`，可跨会话/重启恢复。
+
+## 初始化门（每次调用最先做）
+`/concord` 第一步检查项目根 `.concord/project.md` 是否存在且非空：
+- **否** → 自动 `project-init`（创建 `.concord/project.md` 技术栈模板 + 建 `docs/concord/` 文档树 + 建 `.concord/archive/`），并写初始状态 `phase=REQUIREMENT`、`tier=未判定`。
+- **是** → 跳过。
+
+> 保证**任意第一次沟通（无论需求评估还是别的）都会先初始化**，不会拖到实施阶段才初始化。
+
+## 阶段（phase）与状态文件
+`.concord/state.md` 结构：
+```markdown
+# Concord 状态
+phase: REQUIREMENT        # INIT / REQUIREMENT / PLAN_REVIEW / PLAN_APPROVED / IMPLEMENTING / IMPLEMENTED / REVIEWING / DONE
+tier: 未判定              # 未判定 / S / M / L / XL
+change: 未创建            # 本次变更名（Concord 自管，无需外部 OpenSpec）
+unit_tests: 按级别         # true(写单测) / false(用户选择跳过)；用户「开始实施」时可指定
+pending: 请阅读需求文档，确认后说 ok
+log:
+  - 2026-07-16 14:10 初始化完成
+```
+
+### phase 枚举
+| phase | 含义 | 等待用户做什么 |
+|---|---|---|
+| INIT | 无状态/未初始化 | （编排层自动初始化） |
+| REQUIREMENT | 需求起草与讨论中 | 阅读需求文档、讨论开放问题、确认说 ok |
+| PLAN_REVIEW | 审核与产出实施文档中（仅 M/L/XL） | （planner 运行中） |
+| PLAN_APPROVED | 实施文档已就绪 | 阅读实施文档，确认说 开始实施（可加「不写单元测试」跳过） |
+| IMPLEMENTING | implementer 运行中 | （自动转 IMPLEMENTED） |
+| IMPLEMENTED | 实施完成 | 阅读测试报告 + 手动测试，确认说 review |
+| REVIEWING | code-reviewer 运行中 | （自动转 DONE） |
+| DONE | 审查完成 | 可 /concord-summary 或 归档 |
+
+## 状态转移表
+| 当前 phase | 用户输入类别 | 动作 | 新 phase | 待用户动作 |
+|---|---|---|---|---|
+| INIT（无 state） | 任意 | project-init → triage → 起草需求 | REQUIREMENT | 阅读需求文档，讨论/补充，确认说 ok |
+| REQUIREMENT | 新需求/提问/修改 | planner 更新需求文档（可附开放问题） | REQUIREMENT | 继续讨论或确认 |
+| REQUIREMENT | 确认（ok） | 询问是否审核生成实施文档 → 确认后 planner 审核产出实施文档【M/L/XL】；S 级直接实施 | PLAN_APPROVED / IMPLEMENTING(S) | 阅读实施文档，确认说 开始实施 |
+| REQUIREMENT | 中止 | 终止 | — | — |
+| PLAN_REVIEW | （planner 产出中） | 审核 + 产出实施文档（通过标志 + 验收标准） | PLAN_APPROVED | 阅读实施文档，确认说 开始实施 |
+| PLAN_APPROVED | 确认（开始实施） | 按 state.unit_tests 决定 implementer 是否写单测 | IMPLEMENTING → IMPLEMENTED | 阅读（测试报告+）手动测试，确认说 review |
+| PLAN_APPROVED | 修改 | 回 PLAN_REVIEW / REQUIREMENT 修订 | REQUIREMENT / PLAN_REVIEW | 修订后确认 |
+| IMPLEMENTED | 确认（review） | code-reviewer 审查 | REVIEWING → DONE | 查看审查报告 |
+| REVIEWING | 完成 | — | DONE | 可 /concord-summary 或 归档 |
+
+> 输入类别（确认/修改/中止/新需求）由 `references/confirm-words.md` 词表判定；具体解释随 phase 不同而变化（同一句 `ok` 在 REQUIREMENT 表示"需求确认"，在 PLAN_APPROVED 表示"开始实施"）。
+
+## 各级别路径（tier）
+| 级别 | phase 路径 | 说明 |
+|---|---|---|
+| S | REQUIREMENT → IMPLEMENTING → IMPLEMENTED → REVIEWING → DONE | 无方案文档、无单测 |
+| M | REQUIREMENT → PLAN_REVIEW → PLAN_APPROVED → IMPLEMENTING → IMPLEMENTED → REVIEWING → DONE | 实施顺带基础单测 |
+| L | 完整路径 | 实施含独立单元测试 + DP4 批次确认 + 强制总结 |
+| XL | 完整路径 + 多轮迭代 | 同 L，迭代更密 |
+
+## 契约桥接机制
+### 意图锁
+- planner-reviewer 在 `docs/concord/01规划/03_设计.md` 顶部写一行 `## 意图锁`
+- 一句话锁定本次变更核心意图（例："为PDF添加水印，不改动签名流程"）
+- implementer 执行前必读，偏离意图的"顺手改动"必须停下回报
+- 防 scope creep（范围蔓延）
+
+### 约束清单
+- `docs/concord/01规划/04_任务.md` 每个任务有"硬约束"字段（性能/兼容性/安全）+ **通过标志** + **验收标准**
+- implementer 完成每个任务后对照检查，不满足不算完成
+
+## 文档归类（docs/concord/）
+各阶段文档统一归类到项目根 `docs/concord/`，**阶段子目录名不带下划线**（如 `00需求`），**文档文件名带 `00_` 前缀便于排序**（如 `00_需求确认.md`）：
+
+| 目录 | 内容 | 写入者 | 文件示例 |
+|---|---|---|---|
+| `00需求/` | 需求确认 + triage 分级 | planner-reviewer | `00_需求确认.md` |
+| `01规划/` | 方案评审 + 提案/设计/任务/意图锁 | planner-reviewer | `00_方案评审.md`、`01_意图锁与硬约束.md`、`02_提案.md`、`03_设计.md`、`04_任务.md` |
+| `02实施/` | 批次确认记录 + 单元测试报告 | implementer | `00_实施批次记录.md`、`01_单元测试报告.md` |
+| `03审查/` | 代码审查结果 | code-reviewer | `00_YYYY-MM-DD_review.md` |
+| `04总结/` | 阶段总结（增量） | summarizer | `00_YYYY-MM-DD_总结.md` |
+
+> `02_提案.md` / `03_设计.md` / `04_任务.md` 由 Concord 自管，存放在 `docs/concord/01规划/`，不再使用外部 OpenSpec 的 `openspec/changes/<change>/` 结构。
+> 项目根另有 `.concord/`（插件内部文件：`state.md` 状态机、`project.md` 技术栈、`archive/` 变更归档），为隐藏目录，不纳入上述文档树。
+> 目录在 `project-init` 时创建；各 agent 首次写入也会自动建目录。
+
+## 决策点说明（已并入状态机，不再独立阻塞）
+原 DP1~DP4 现已是状态机中的 `pending` 动作：用户阅读文档后输入确认词才推进，自然形成门控。
+| 原 DP | 对应 phase 边界 | 用户确认动作 |
+|---|---|---|
+| DP1 需求确认 | REQUIREMENT → PLAN_REVIEW | 说 ok |
+| DP2 方案终审 | PLAN_REVIEW → PLAN_APPROVED | 阅读实施文档后说 开始实施 |
+| DP3 确认实施 | PLAN_APPROVED → IMPLEMENTING | 说 开始实施 |
+| DP4 批次确认 | IMPLEMENTING 内部（仅 L/XL） | 每批说 继续 |
+
+## 角色与模型
+| Agent | 角色 | 模型档 | 权限 |
+|---|---|---|---|
+| planner-reviewer | 规划+审核（含需求讨论） | opus | 写文档(acceptEdits)，不写业务代码 |
+| implementer | 实施（含按级别单测） | sonnet | 全工具，acceptEdits |
+| code-reviewer | 审查 | opus | 只读+跑测试 |
+| summarizer | 总结 | haiku | 只读+写文档 |
+
+## 单元测试（按级别 + 用户可整体跳过）
+- 规划阶段（PLAN_REVIEW）planner 会在 `04_任务.md` 末尾单列「单元测试」任务组（L/XL 覆盖关键路径、M 基础、S 无）。
+- 实施阶段 implementer 按 `state.unit_tests` 决定：true 则按级别写并跑通单测、产出测试报告；false 则完全跳过。
+- **用户可在「开始实施」时选择「不写单元测试」整体跳过**；一旦跳过，实施阶段不做任何自动化测试，仅保留你的手动测试门控。
+- L/XL 单测报告：`docs/concord/02实施/01_单元测试报告.md`。
+
+## 常见问题
+**项目第一次用怎么办？**
+`/concord` 第 0 步初始化门会自动 `project-init`，无需手动。
+
+**换模型怎么办？**
+只改 cc switch 的三档映射（ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL），agent 配置不动。
+
+**总结怎么触发？**
+主动喊 `/concord-summary` 或"总结一下"，summarizer 读上次总结做增量。
+
+**审核不通过怎么办？**
+打回原 agent，附带评审意见，最多 2 轮，第 3 轮升级用户介入。
+
+**分级判错了怎么办？**
+triage 靠主 agent 自动判，跑两周若频繁判错，可在 triage skill 里加用户确认环节。
+
+**中途断了/重启了怎么办？**
+状态在 `.concord/state.md`，重开 `/concord` 会读到当前 phase 继续，不会从头跑。
