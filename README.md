@@ -275,6 +275,7 @@ Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需�
 | `/concord <需求>` | 启动完整工作流（triage 判级 → 按级别委派 agent → 遇决策点停下） | 提任何开发需求时 |
 | `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
+| `/concord-link <项目名或路径>` | 注册外部项目引用（按名搜索或绝对路径，确认后写入 .concord/linked-projects.md） | 想让本项目 AI 参考另一个项目源码时 |
 
 > 命令名带 `concord-` 前缀，避免与 Claude Code 内置命令（如 `/review` 审 PR）冲突。
 
@@ -368,6 +369,7 @@ concord/
 │   ├── concord.md               # /concord 启动工作流
 │   ├── concord-summary.md       # /concord-summary 增量总结
 │   ├── concord-review.md        # /concord-review 代码审查
+│   ├── concord-link.md          # /concord-link 注册外部项目引用
 │   └── concord-decision-test.md # /concord-decision-test 决策交互自测（唯一测试命令）
 ├── references/
 │   ├── workflow-guide.md        # 工作流详细指南（14 步 + 各级路径 + 契约机制）

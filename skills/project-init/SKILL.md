@@ -43,6 +43,7 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
 - 告知用户：初始化完成，可开始输入需求
 - 全局 agent 配置已就绪，本项目无需再配 agent
 - 模型由 cc switch 全局管理，换模型在 cc switch 改
+- 如需让 AI 参考其他项目（如工具库/共享静态库），用 `/concord-link <项目名或路径>` 注册，写入 `.concord/linked-projects.md`（仅本地，不提交）
 
 ## project.md 模板
 
