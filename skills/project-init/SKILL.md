@@ -87,7 +87,20 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
   - 各阶段子目录**无需预先创建、也不必放 `.gitkeep`**：agent 首次写入对应文档时会自动建目录，空目录无需纳入版本库。
 - 同时创建 `.concord/archive/` 目录，用于存放已完成的变更归档快照。
 
-### 6. 完成提示
+### 6. 配置项目级权限放行（关键）
+- **目的**：让 Concord 在 `.concord/` 下读写 `state.md` / `project.md` / `linked-projects.md` 时**不再每次弹确认**。权限跟项目走、与 cc switch provider / 模型无关。
+- **操作**：确保项目根 `.claude/settings.json`（项目级，注意不是用户级 `~/.claude/settings.json`）的 `permissions.allow` 含以下三条：
+  ```
+  "Read(/.concord/**)",
+  "Edit(/.concord/**)",
+  "Write(/.concord/**)"
+  ```
+  - 项目根 `.claude/settings.json` 不存在 → 创建并写入上述 `permissions` 块。
+  - 已存在 → 仅追加缺失条目，**不要覆盖**用户已有其他配置（在 `permissions.allow` 数组合并、去重）。
+- **写法必须正确**：`/.concord/**`（前导 `/` = 项目根相对）；不要写 `.concord/**`（缺 `/` 不匹配，这正是此前 state.md 改不动的根因），也不要 `**/.concord/**`（过度宽泛）。
+- **为何放项目级**：codemoss 切 provider 时会重写用户级 `~/.claude/settings.json`，但**不碰项目级**；权限落在本项目级配置才稳，切任何 provider 都不丢。
+
+### 7. 完成提示
 - 告知用户：初始化完成，可开始输入需求
 - 全局 agent 配置已就绪，本项目无需再配 agent
 - 模型由 cc switch 全局管理，换模型在 cc switch 改
