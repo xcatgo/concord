@@ -9,3 +9,6 @@ Thumbs.db
 
 # 运行时本地状态（由 /concord 在用户项目里生成，不纳入版本库）
 .concord/
+
+# 模型映射文件（含私有网关具体模型名，本机维护，不进版本库）
+concord-models.jsonc

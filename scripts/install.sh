@@ -60,6 +60,24 @@ copy_tree "${CONCORD_ROOT}/references" "${CLAUDE_HOME}/references" "references"
 # usr/ 仅含模板 README；用户已建的 _team.md / 项目规范不会被覆盖（cp 合并同名）
 copy_tree "${CONCORD_ROOT}/usr"        "${CLAUDE_HOME}/usr"        "usr（模板，不覆盖你的规范）"
 
+# ---- 步骤 1.5：模型映射物化（仅 codemoss 环境）----
+# codemoss/CC GUI 拉起 subagent 时不透传 env，别名会回退 claude-opus-4-8 致网关 503。
+# 检测到 ~/.codemoss 时，把当前 provider 的具体模型名物化进部署态 agent。
+echo ""
+echo "[1.5] 模型映射物化（codemoss 环境检测）..."
+if [ -f "${HOME}/.codemoss/config.json" ]; then
+  echo "  检测到 codemoss 环境，尝试物化模型映射..."
+  if command -v python3 >/dev/null 2>&1; then
+    python3 "${CONCORD_ROOT}/scripts/apply-models.py" || echo "  [提示] apply 失败，请手动跑 /concord-model apply"
+  elif command -v python >/dev/null 2>&1; then
+    python "${CONCORD_ROOT}/scripts/apply-models.py" || echo "  [提示] apply 失败，请手动跑 /concord-model apply"
+  else
+    echo "  [提示] 未找到 python，请手动跑 /concord-model apply 物化模型"
+  fi
+else
+  echo "  非 codemoss 环境（官方 CLI），别名经 env 正常解析，跳过物化。"
+fi
+
 # ---- 步骤 2：Superpowers 依赖 ----
 echo ""
 echo "[2/2] 检查 Superpowers 依赖..."

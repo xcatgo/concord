@@ -1,6 +1,6 @@
 ---
 name: project-init
-description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md）时使用。创建 .concord/project.md 技术栈模板、建文档目录树。规划 agent 开工前检查到未初始化时自动触发。
+description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md）时使用。按当前项目实际技术栈自动填充 .concord/project.md，并创建 Concord 工作流文档树。规划 agent 开工前检查到未初始化时自动触发。
 ---
 
 # 项目初始化 skill
@@ -17,15 +17,63 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
 - 确认 cc switch 已配 opus/sonnet/haiku 三档模型
 - 缺失 → 告知用户先配全局，停下等用户配好
 
-### 2. 创建技术栈模板（不再依赖 openspec）
-- 直接在项目根创建 `.concord/project.md`，写入下方模板（不调用外部 `openspec init`）
+### 2. 创建并填充 project.md（自动探测 + 人工核对）
+- 直接在项目根创建 `.concord/project.md`（不调用外部 `openspec init`）
 - 若 `.concord/` 目录不存在则先创建
+- 写入**按当前项目实际内容填充过**的项目信息；不准把纯模板原样写出
+- 对无法可靠推断的字段，保留 `<如...>` 占位符并加「待确认」注释，**不要编造**
 
-### 3. 写入 project.md 模板
-- 在 `.concord/project.md` 写入下方模板
-- 让用户补充技术栈细节（语言及版本、框架、构建工具、运行时等）
+### 3. 探测方法
 
-### 4. 创建文档目录
+1. 扫描项目根目录的标志性文件：
+   - C/C++：`CMakeLists.txt`、`*.pro`、`*.pri`、`Makefile`、`meson.build`、`xmake.lua`
+   - Java：`pom.xml`、`build.gradle`、`build.gradle.kts`、`settings.gradle`
+   - Python：`requirements.txt`、`setup.py`、`pyproject.toml`、`Pipfile`
+   - Go：`go.mod`、`go.sum`
+   - Node.js：`package.json`、`package-lock.json`、`yarn.lock`、`pnpm-lock.yaml`
+   - Rust：`Cargo.toml`、`Cargo.lock`
+   - .NET：`*.csproj`、`*.sln`、`*.fsproj`
+2. 若 `README.md` / `CLAUDE.md` 存在，先 `Read` 它们，提取技术栈、项目结构、构建测试命令。
+3. 根据标志性文件和 README 推断：语言及版本、框架、构建工具、编译器/运行时、真实目录结构、构建与测试命令。
+4. 推断不出时写「待确认：<占位符>」，不准留空或照抄模板示例。
+
+### 4. project.md 输出模板
+
+```markdown
+# 项目信息
+
+## 技术栈
+- 语言：<根据标志性文件填写，如 C++17 / Java 21 / Python 3.12 / Go 1.22 / Node.js 20 / 其他。无法确定时写“待确认：<如 C++17>”>
+- 框架：<根据项目文件或 README 填写；无则写“无 / 待确认”>
+- 构建：<根据识别文件填写，如 CMake / qmake / Maven / Gradle / pip / Go modules / npm / 其他>
+- 编译器 / 运行时：<如 MSVC / GCC / JDK / CPython / Node / 其他；从构建配置或 README 推断>
+
+## 编码规范
+- 命名风格：<团队约定 / Google / 其他；从 README/CLAUDE.md 提取；无则写“待确认：<如 Google>”>
+- 语言专属约定：<如内存管理策略、错误处理风格、并发模型等；从 README/CLAUDE.md 提取；无则写“待确认”>
+
+## 项目结构
+- 已探测到的目录/模块：
+  - src/：源码（若存在）
+  - tests/：测试（若存在）
+  - include/：头文件（若存在）
+  - 关键模块：（列出通过目录/Glob 发现的核心模块及职责）
+- 待补充：（无明确信息时保留此项）
+
+## 构建与测试命令
+- 构建：<如 cmake --build build；从 README/构建文件提取；无则写“待确认”>
+- 测试：<如 ctest --test-dir build；从 README/构建文件提取；无则写“待确认”>
+
+## 待用户确认
+- 技术栈推断是否准确？
+- 构建/测试命令是否正确？
+- 编码规范是否需要补充？
+```
+
+- 写入前再次检查：如果文件内容里大面积仍是 `<如...>` 且没有任何实际值，说明探测失败，应停下来告诉用户无法自动推断，请用户手动补充。
+- 完成初始化后，把 `project.md` 的要点摘要（已探测出的语言、框架、构建命令）返回给用户，请用户核对。
+
+### 5. 创建文档目录
 - 建 Concord 工作流文档树（阶段子目录名不带下划线，便于归类；文档文件名带 `00_` 前缀便于排序）：
   ```
   docs/concord/
@@ -39,36 +87,24 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
   - 各阶段子目录**无需预先创建、也不必放 `.gitkeep`**：agent 首次写入对应文档时会自动建目录，空目录无需纳入版本库。
 - 同时创建 `.concord/archive/` 目录，用于存放已完成的变更归档快照。
 
-### 5. 完成提示
+### 6. 完成提示
 - 告知用户：初始化完成，可开始输入需求
 - 全局 agent 配置已就绪，本项目无需再配 agent
 - 模型由 cc switch 全局管理，换模型在 cc switch 改
 - 如需让 AI 参考其他项目（如工具库/共享静态库），用 `/concord-link <项目名或路径>` 注册，写入 `.concord/linked-projects.md`（仅本地，不提交）
 
-## project.md 模板
+## 项目信息文件探测速查表
 
-```markdown
-# 项目信息
-
-## 技术栈
-- 语言：<如 C++17 / Java 21 / Python 3.12 / Go 1.22 / Node.js 20 / 其他>
-- 框架：<如 Qt / Spring / Django / Express / 无>
-- 构建：<如 CMake / Maven / pip / Go modules / npm / 其他>
-- 编译器 / 运行时：<如 MSVC / GCC / JDK / CPython / Node / 其他>
-
-## 编码规范
-- 命名风格：<团队约定 / Google / 其他>
-- 语言专属约定：<如内存管理策略、错误处理风格、并发模型等>
-
-## 项目结构
-- src/：源码
-- tests/：测试
-- 关键模块：（列出核心模块及职责）
-
-## 构建与测试命令
-- 构建：（如 cmake --build build）
-- 测试：（如 ctest --test-dir build）
-```
+| 语言/生态 | 识别文件 | 常见框架/构建工具 |
+|---|---|---|
+| C/C++ | `CMakeLists.txt` / `*.pro` / `*.pri` / `Makefile` / `meson.build` / `xmake.lua` | CMake / Qt(qmake) / Meson / Xmake / Make |
+| Java | `pom.xml` / `build.gradle` / `build.gradle.kts` / `settings.gradle` | Spring / Spring Boot / Maven / Gradle |
+| Python | `requirements.txt` / `setup.py` / `pyproject.toml` / `Pipfile` | Django / Flask / FastAPI / pip / poetry / uv |
+| Go | `go.mod` / `go.sum` | 标准库 / Gin / Echo / 其他 |
+| Node.js | `package.json` / `package-lock.json` / `yarn.lock` / `pnpm-lock.yaml` | Express / Nest / React / Vue / npm / yarn / pnpm |
+| Rust | `Cargo.toml` / `Cargo.lock` | Cargo |
+| .NET | `*.csproj` / `*.sln` / `*.fsproj` | ASP.NET Core / .NET SDK |
+| 其他 | 无上述文件 | 按 README/CLAUDE.md 提取或询问用户 |
 
 ## 注意事项
 - 全局 agent（~/.claude/agents/）一次配好所有项目通用，本项目不用再配 agent

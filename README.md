@@ -276,6 +276,7 @@ Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需�
 | `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
 | `/concord-link <项目名或路径>` | 注册外部项目引用（按名搜索或绝对路径，确认后写入 .concord/linked-projects.md） | 想让本项目 AI 参考另一个项目源码时 |
+| `/concord-model apply` | 把当前 cc switch provider 的模型映射物化进部署态 agent（解决 CC GUI 下 subagent 别名不生效） | codemoss/CC GUI 环境、切了 provider 后 |
 
 > 命令名带 `concord-` 前缀，避免与 Claude Code 内置命令（如 `/review` 审 PR）冲突。
 
@@ -283,18 +284,37 @@ Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需�
 
 ## 6. 模型分层配置详解
 
-agent 里写的 `model: opus` 是**档位别名**，不是具体模型。真正映射在 **cc switch** 里：
+Concord 的核心卖点：**4 个 agent 各用不同档位的模型**（规划/审查用强、总结用弱）。agent 文件 frontmatter 写的是档位别名 `opus/sonnet/haiku`，不是具体模型。
 
-```
-在 cc switch 的供应商配置（env）中填：
-ANTHROPIC_DEFAULT_OPUS_MODEL    = 你最强的模型（如 glm-4.6 / claude-opus-4-...）
-ANTHROPIC_DEFAULT_SONNET_MODEL  = 平衡模型（如 glm-4.5-air / claude-sonnet-...）
-ANTHROPIC_DEFAULT_HAIKU_MODEL   = 轻量模型（如 glm-4-flash / claude-haiku-...）
-```
+### 6.1 两种客户端，两套机制
 
-**好处：** 今天用国产模型、明天换 Claude 官方、后天换别的，**只改这三行**，4 个 agent 配置一个字都不用动。
+| 客户端 | 别名能否自动解析 | 怎么做 |
+|---|---|---|
+| **官方 Claude Code CLI** | ✅ 能（env 正常透传） | 在 settings.json / 系统 env 配三档即可，agent 不动 |
+| **CC GUI / codemoss** | ❌ 不能（subagent 不收到 env） | 必须 **apply 物化**：把具体名写进 agent 文件 |
 
-**验证：** 在 CC GUI 跑一个需求，看 planner/reviewer 是否用了 opus 档的模型、implementer 是否用了 sonnet 档。若 agent 启动报"模型解析错误"，说明 cc switch 三档没配好。
+> **为什么 CC GUI 下别名会坏**：codemoss 拉起 subagent 时不把 `ANTHROPIC_DEFAULT_OPUS_MODEL` 等 env 透传给子进程，别名 `opus` 回退到 claude.exe 二进制硬编码默认 `claude-opus-4-8`，网关 503。把具体名直接写进 agent 文件可绕过（claude.exe 必读 agent 文件才能 spawn）。
+
+### 6.2 CC GUI 下配置（apply 物化）
+
+1. 在 **cc switch** 的供应商 env 里填三档（以 geek 为例）：
+   ```
+   ANTHROPIC_DEFAULT_OPUS_MODEL   = gpt-5.5
+   ANTHROPIC_DEFAULT_SONNET_MODEL = gpt-5.5
+   ANTHROPIC_DEFAULT_HAIKU_MODEL  = gpt-5.4-mini
+   ```
+2. 跑一次 `/concord-model apply`（或安装/同步 Concord 后自动 apply）→ 把具体名写进 `~/.claude/agents/*.md`。
+3. **切了 provider 后重跑一次** `/concord-model apply`（或等下次工作流 triage 开工自动自检）。
+4. 完整设计见 `docs/model-mapping.md`，运行时速查见 `references/model-mapping.md`。
+
+### 6.3 好处
+
+- 今天用 geek、明天换 kimi/DeepSeek：**只改 cc switch 三档 + 重 apply**，4 个 agent 源码一个字不动。
+- 源码 `concord/agents/*.md` **永远是别名**，不写死任何私有模型名 → 跨客户端安全、可直接分享给别人。
+
+### 6.4 验证
+
+CC GUI 下跑一个需求（或 `/concord-model status`），确认 planner/code-reviewer 用 opus 档、`summarizer` 用 haiku 档的具体名。若 subagent 报 `claude-opus-4-8` / 503，说明没 apply 或切 provider 后忘重 apply。
 
 ---
 
@@ -350,7 +370,8 @@ concord/
 │   └── plugin.json              # 插件元数据（name/version/description + 依赖声明）
 ├── INSTALL.md                   # ★ 安装入口：Agent 读它即可自动安装（含手动/卸载步骤）
 ├── scripts/
-│   └── install.sh               # ★ 一键安装脚本（复制本体 + 自动拉取 Superpowers）
+│   ├── install.sh               # ★ 一键安装脚本（复制本体 + 自动拉取 Superpowers + 模型物化）
+│   └── apply-models.py          # 模型物化核心（读 cc switch provider → 写部署态 agent）
 ├── agents/                      # 4 个 subagent
 │   ├── planner-reviewer.md      # 规划+审核（opus，写文档 acceptEdits，含 DP1/意图锁/硬约束）
 │   ├── implementer.md           # 实施（sonnet，全工具，acceptEdits，读意图锁+DP4+约束对照）
@@ -370,11 +391,15 @@ concord/
 │   ├── concord-summary.md       # /concord-summary 增量总结
 │   ├── concord-review.md        # /concord-review 代码审查
 │   ├── concord-link.md          # /concord-link 注册外部项目引用
+│   ├── concord-model.md          # /concord-model 模型映射物化（CC GUI 下必用）
 │   └── concord-decision-test.md # /concord-decision-test 决策交互自测（唯一测试命令）
 ├── references/
 │   ├── workflow-guide.md        # 工作流详细指南（14 步 + 各级路径 + 契约机制）
 │   ├── review-standards.md      # 内置多语言 review 规范（通用维度 + C/C++/Java/Python/Node/Go）
-│   └── confirm-words.md         # 文字决策词表（确认/修改/中止，灵活匹配）
+│   ├── confirm-words.md         # 文字决策词表（确认/修改/中止，灵活匹配）
+│   └── model-mapping.md         # 模型映射运行时参考（机制 + 兼容性边界 + 排查）
+├── docs/
+│   └── model-mapping.md         # ★ 模型映射设计文档（根因 + 方案 + 兼容性，供确认/回溯）
 ├── usr/                         # ★ 用户区：集中存放 team 规范等用户数据（升级时不覆盖）
 │   └── review-standards/        # 规范仓库，用于存放强制层 _team.md（由你创建）
 │       └── README.md            # 本目录说明

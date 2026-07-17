@@ -35,6 +35,16 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
 → 最轻：implementer → code-reviewer → 完成
 
 ## 判定步骤
+0. **开工前模型自检（codemoss 环境）**
+   - 若 `~/.codemoss/config.json` 存在（codemoss/cc switch 环境）：
+     - 读 `claude.current` 与该 provider 的 `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL`。
+     - 读指纹 `~/.claude/.concord-model-sync.json`。
+     - **一致**（providerId 与三档都相同）→ 跳过，不重写。
+     - **不一致**（切了 provider，或首次无指纹）→ 重跑模型物化：
+       用 Edit 把 `~/.claude/agents/` 下 4 个 agent 的 `model:` 改成当前 provider 的具体名（planner/code-reviewer→opus 档、implementer→sonnet 档、summarizer→haiku 档），并重写指纹文件。
+       改完提示用户重启 CC GUI（若当前会话已加载旧 agent）。
+   - 若 `~/.codemoss/config.json` 不存在（官方 CLI）→ 跳过，别名经 env 已正常解析。
+   - 目的：切 provider 后自动把模型刷对，避免 subagent 仍请求旧模型致 503。
 1. 读需求描述
 2. 用 Grep/Glob 扫描可能涉及的文件和模块（看 import/依赖关系）
 3. 估算影响范围：文件数、是否跨模块、是否动对外接口
