@@ -27,10 +27,10 @@
 - 用途：**文件夹名、index.md 排序、人类阅读**
 - 特点：**可能重复**（多项目/多分支并行时）
 
-**guid**（真实标识，8 字符短 hash）：
-- 由 `scripts/gen-guid.py` 工具生成（Python `secrets.token_hex(4)` → 8 字符）
+**guid**（真实标识，标准 UUID v4）:
+- 由系统提供的 Node `crypto.randomUUID()` 或 Windows PowerShell `[guid]::NewGuid()` 生成
 - 用途：**state.md 索引、agent 委派、日志、commit 关联**
-- 特点：**绝对唯一**（基于密码学随机，碰撞概率 36^8 ≈ 2.8 万亿分之一）
+- 特点：标准 36 字符、128 位随机标识，作为需求真实身份，永不修改
 
 **name**（短名，4-8 字）：
 - 用户可改
@@ -134,35 +134,28 @@ docs/concord/
    - "自定义：<用户输入>"
    - 让你快速确认或修改
 
-## GUID 生成工具
+## GUID 生成
 
-### `scripts/gen-guid.py`
+Concord 不内嵌 Python 脚本，也不让 AI 自造 GUID。主会话只在显式创建新需求时生成一次标准 UUID v4。
 
-```python
-#!/usr/bin/env python3
-"""生成 8 字符短 hash GUID（绝对唯一，碰撞概率极低）"""
-import secrets
-import sys
+### 命令优先级
+1. CC GUI / Node 环境：`node -e "console.log(require('crypto').randomUUID())"`
+2. Windows fallback：`powershell -NoProfile -Command "[guid]::NewGuid().ToString()"`
+3. 两者均不可用：停止初始化并报告环境问题，**不使用时间戳伪装 UUID**。
 
-def gen_guid() -> str:
-    # secrets.token_hex(4) → 8 字符 hex（如 "a3f7e2c1"）
-    return secrets.token_hex(4)
-
-if __name__ == "__main__":
-    print(gen_guid())
+### 输出校验
+必须符合 UUID v4 格式：
+```text
+^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
 ```
 
-### 生成时机
-- triage 完成、写入 state.md 前
-- 主会话调用：`python scripts/gen-guid.py`（或 read 方式获取）
-- 写入 `state.md requirements[].guid` 字段
-- 写入 `00需求/00_需求确认.md` 的 frontmatter
+### 生成时机与幂等性
+- 入口只有两个：`/concord` 明确选择“新建需求”，或 `/concord-list new`。
+- 已有 `focus_requirement` 且能命中 `requirements[]` 时，任何 triage 都只做分级，**禁止再次生成 GUID**。
+- UUID 生成后立即写入 `state.md`、`_index.md` 和需求目录；重试前先读 state，已存在就复用。
 
-### 为什么用 8 字符 hex
-- 36^8 ≈ 2.8 × 10^12 之一碰撞概率（足够）
-- 8 字符短到好记、好手敲
-- hex 字符集安全（无 0/o、1/l 歧义）
-- 兼容跨平台（Python 标准库）
+### 时间字段
+`started_at` / `last_updated` 使用主会话已获得的当前时间。不得为了补写这些元数据单独执行 Node、PowerShell 或 `date` 命令。
 
 ## state.md 新 schema
 
@@ -170,21 +163,21 @@ if __name__ == "__main__":
 # Concord 状态
 
 # === 当前焦点（/concord 上下文） ===
-focus_requirement: a3f7e2c1                       # 纯 guid（真实身份，≠ 文件夹名）
+focus_requirement: 550e8400-e29b-41d4-a716-446655440000                       # 纯 guid（真实身份，≠ 文件夹名）
 focus_phase: 方案评审                              # 中文 phase
 
 # === 活跃需求（多需求并存，按最后更新时间倒序） ===
 # guid 是真实身份，seq 是展示序号，name 是短名
 # 文件夹名 = <seq>-<name>，不含 guid
 requirements:
-  - guid: a3f7e2c1                                # 8 字符短 hash（绝对唯一）
+  - guid: 550e8400-e29b-41d4-a716-446655440000                                # 标准 UUID v4（绝对唯一）
     seq: 0000                                     # 4 位全局序号（仅展示用）
     name: 水印功能                                # 短名（可改）
     tier: M
     phase: 方案评审
     started_at: 2026-07-20 14:30
     last_updated: 2026-07-22 10:15
-  - guid: b9c4d5e2
+  - guid: 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a
     seq: 0001
     name: 版本号参数
     tier: S
@@ -208,7 +201,7 @@ pending: <根据 focus_phase 给出>
 | `focus_requirement` | 当前 focus 的 **guid**（≠ seq、≠ 文件夹名） | /concord 路由 |
 | `focus_phase` | 当前 focus 的 phase（**中文**） | /concord 路由 |
 | `requirements[]` | 所有活跃需求 | triage/state 更新 |
-| `requirements[].guid` | **稳定真实身份**（8 字符 hash，工具生成） | triage 时生成，**永不重用、永不修改** |
+| `requirements[].guid` | **稳定真实身份**（标准 36 字符 UUID v4，工具生成） | triage 时生成，**永不重用、永不修改** |
 | `requirements[].seq` | 4 位展示序号（**可改、可重用**） | triage 时生成 |
 | `requirements[].name` | 短关键字名（4-8 字，可改） | triage 后提取 |
 | `requirements[].tier` | 规模等级（S/M/L/XL） | triage |
@@ -242,10 +235,10 @@ pending: <根据 focus_phase 给出>
 
 | guid | seq | 需求名 | tier | 当前阶段 | 开始 | 最后更新 | 状态 |
 |---|---|---|---|---|---|---|---|
-| a3f7e2c1 | 0000 | 水印功能 | M | 方案评审 | 2026-07-20 14:30 | 2026-07-22 10:15 | 🔄 进行中 |
-| b9c4d5e2 | 0001 | 版本号参数 | S | 需求确认 | 2026-07-22 09:00 | 2026-07-22 09:00 | 📝 讨论中 |
-| c5e8f3a9 | 0002 | 初版架构 | L | 已完成 | 2026-07-15 09:00 | 2026-07-18 18:00 | ✅ 已完成 |
-| d2a4b6c8 | 0003 | 旧版实现 | XL | 已归档 | 2026-07-10 | 2026-07-14 | 📦 已归档 |
+| 550e8400-e29b-41d4-a716-446655440000 | 0000 | 水印功能 | M | 方案评审 | 2026-07-20 14:30 | 2026-07-22 10:15 | 🔄 进行中 |
+| 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a | 0001 | 版本号参数 | S | 需求确认 | 2026-07-22 09:00 | 2026-07-22 09:00 | 📝 讨论中 |
+| 9f1c2b3a-4d5e-4f60-8a7b-1c2d3e4f5a6b | 0002 | 初版架构 | L | 已完成 | 2026-07-15 09:00 | 2026-07-18 18:00 | ✅ 已完成 |
+| c2a1b0f9-8e7d-4c6b-a5f4-3210fedcba98 | 0003 | 旧版实现 | XL | 已归档 | 2026-07-10 | 2026-07-14 | 📦 已归档 |
 ```
 
 > **第一列是 guid**（稳定真实身份），不是 seq。排序按 seq 升序展示。
@@ -271,7 +264,7 @@ pending: <根据 focus_phase 给出>
 
 ```markdown
 ---
-guid: a3f7e2c1                  # 真实身份（8 字符 hash，工具生成）
+guid: 550e8400-e29b-41d4-a716-446655440000                  # 真实身份（标准 36 字符 UUID v4，工具生成）
 seq: 0000                       # 展示序号（4 位）
 name: 水印功能                  # 短名
 tier: M                         # 规模等级（基础属性）
@@ -379,16 +372,16 @@ created: 2026-07-20 14:30       # 创建时间
 ```
 检测到 1 组冲突：
   ⚠️ 0000-水印功能/  在 2 个 entry 中：
-     - guid=a3f7e2c1, name=水印功能
-     - guid=b9c4d5e2, name=水印功能
+     - guid=550e8400-e29b-41d4-a716-446655440000, name=水印功能
+     - guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a, name=水印功能
   判定：guid 不同 → 视为不同需求
 
 自动操作：
-  ✓ 保留 0000-水印功能/ → guid=a3f7e2c1
-  ✓ 重命名 0000-水印功能/ → 0003-水印功能/ → guid=b9c4d5e2
-  ✓ state.md: b9c4d5e2 的 seq 字段 0000 → 0003
+  ✓ 保留 0000-水印功能/ → guid=550e8400-e29b-41d4-a716-446655440000
+  ✓ 重命名 0000-水印功能/ → 0003-水印功能/ → guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a
+  ✓ state.md: 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a 的 seq 字段 0000 → 0003
   ✓ _index.md: 对应行 seq 字段同步
-  ✓ b9c4d5e2 的需求确认文档 frontmatter seq 字段同步
+  ✓ 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a 的需求确认文档 frontmatter seq 字段同步
 
 完成。冲突已解决。
 ```
@@ -424,24 +417,22 @@ created: 2026-07-20 14:30       # 创建时间
 | 7 | `commands/concord-list.md` | **新**：列出/切换/新建/归档 | 大 |
 | 8 | `commands/concord-resolve.md` | **新**：自动解决 seq 冲突 | 大 |
 | 9 | `commands/concord-summary.md` | 路径加 seq-name 前缀 | 小 |
-| 10 | `scripts/gen-guid.py` | **新**：8 字符短 hash GUID 生成 | 小 |
+| 10 | `skills/triage/SKILL.md` | **改**：显式新需求门控、Node/PowerShell UUID v4 生成、幂等写入 state | 中 |
 | 11 | `skills/project-init/SKILL.md` | 建新结构（`docs/concord/_index.md` 表头） | 中 |
-| 12 | `skills/triage/SKILL.md` | 判定后让主会话生成 guid + 建文件夹 | 中 |
-| 13 | `references/workflow-guide.md` | 文档归类表更新 + state schema 引用 + 中文 phase | 中 |
-| 14 | `references/state-schema.md` | **新**：state.md 完整 schema 文档 | 中 |
-| 15 | `references/confirm-words.md` | 更新 phase 词表（中文） | 小 |
-| 16 | `README.md` | 命令表 + 目录树更新 | 小 |
-| 17 | `docs/requirement-architecture.md` | **本文档**，已存在 | — |
+| 12 | `references/workflow-guide.md` | 文档归类表更新 + state schema 引用 + 中文 phase | 中 |
+| 13 | `references/state-schema.md` | **新**：state.md 完整 schema 文档 | 中 |
+| 14 | `references/confirm-words.md` | 更新 phase 词表（中文） | 小 |
+| 15 | `README.md` | 命令表 + 目录树更新 | 小 |
+| 16 | `docs/requirement-architecture.md` | **本文档**，已存在 | — |
 
-**共 16 个文件改动 + 4 个新文件**（含本设计文档）
+**共 15 个文件改动 + 4 个新文件**（含本设计文档）
 
 ## 实施步骤（建议分阶段）
 
 ### 阶段 1：基础设施（不动 agent）
-- 写 `scripts/gen-guid.py`
 - 改 project-init（建新结构）
-- 改 triage（让主会话生成 guid、建 seq-name 文件夹）
-- 改 concord.md（路由支持 `<guid>`、focus 判定、triage 后提需求名）
+- 改 triage（显式 new_requirement 门控、Node/PowerShell UUID v4、幂等写入 state）
+- 改 concord.md（路由支持 `<guid>`、focus 判定、显式新建需求）
 - 写 concord-list.md
 - 写 state-schema.md
 - 写 confirm-words.md 更新
@@ -489,7 +480,7 @@ created: 2026-07-20 14:30       # 创建时间
 | 并发策略 | 单需求不并发（一人一需求线），多需求可并存，index 合并 | state.md 多 active 列表 + focus 标识当前 |
 | 老项目迁移 | 不管（测试用） | 不写迁移脚本，新结构仅新初始化项目 |
 | 需求名提取 | 用户首次对话内容自动提取 | 主会话 LLM 提取 + 用户确认/修改 |
-| GUID vs 序号 | **分开**——seq 是序号、guid 是工具生成的绝对唯一 hash | seq 4 位（可重复、仅展示），guid 8 字符 hash（绝对唯一、真实身份） |
+| GUID vs 序号 | **分开**——seq 是序号、guid 是系统命令生成的绝对唯一 UUID v4 | seq 4 位（可重复、仅展示），guid 为 36 字符 UUID v4（绝对唯一、真实身份） |
 | phase 字段语言 | **中文** | 状态机全部用中文，英文作兼容别名 |
 | 冲突解决 | **自动工具**（不依赖用户手动） | `/concord-resolve` 命令：基于 guid 判定，自动 rename seq，**不动 guid** |
 | 序号起始 | 从 0000 开始 | 首个需求 seq=0000 |

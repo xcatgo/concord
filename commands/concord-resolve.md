@@ -76,12 +76,12 @@ git 当然能合并（标记冲突让用户解决文件级冲突），但**seq �
 检测到 N 组冲突：
 
 组 1：seq 0000 冲突
-  - docs/concord/0000-水印功能/   guid=a3f7e2c1  (保留)
-  - docs/concord/0000-水印功能/   guid=b9c4d5e2  → 重命名为 0003-水印功能
+  - docs/concord/0000-水印功能/   guid=550e8400-e29b-41d4-a716-446655440000  (保留)
+  - docs/concord/0000-水印功能/   guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a  → 重命名为 0003-水印功能
 
 操作：
-  ✓ mv 0000-水印功能/ → 0003-水印功能/   (guid=b9c4d5e2)
-  ✓ state.md: b9c4d5e2 entry seq 0000 → 0003
+  ✓ mv 0000-水印功能/ → 0003-水印功能/   (guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a)
+  ✓ state.md: 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a entry seq 0000 → 0003
   ✓ _index.md: 对应行 seq 列同步
   ✓ 0003-水印功能/00需求/00_需求确认.md frontmatter seq 同步
 
