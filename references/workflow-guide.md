@@ -175,6 +175,55 @@ log:
 ### 完整规范
 详见 `commands/concord-rollback.md`。
 
+## 冲突解决指南
+
+**多需求并存架构（v0.4.0+）下，每个需求独立目录 `docs/concord/<seq>-<name>/`**。seq 是 4 位展示序号，guid 是 8 字符短 hash 真实身份。
+
+### 核心规则
+- **guid = 真实身份**（绝对唯一，工具生成，**永不动**）
+- **seq = 展示**（可能重复，冲突时可改）
+- **name = 短名**（可改）
+
+### 何时会冲突
+- 多人协作 git merge 后产生 seq 重号（每人本地都从 0000 起）
+- 跨项目复制需求时 seq 撞号
+- 手动建了同 seq 文件夹
+
+### 双层防御
+
+**预防式（**主要方案**）**：`triage` 阶段生成新 seq 时，扫现有 `NNNN-*` 取**第一个未使用**的 seq（不是 max+1，是找空位）。**永远不会有 seq 冲突**。
+
+**事后兜底（`/concord-resolve`）**：用户主动调，处理历史脏数据。
+
+### `/concord-resolve` 工作原理
+1. 扫 `docs/concord/` 下所有 `NNNN-*` 目录
+2. 提取每个的 seq
+3. 判定冲突：seq 重号（如多个 `0000-水印功能/`）
+4. 对每组冲突读各目录 `00需求/00_需求确认.md` frontmatter 提取 guid
+5. 读 state.md `requirements[]` 对比 guid
+6. **guid 不同** → 视为不同需求 → 给其中之一分配新 seq（最大 + 1）
+7. **不动 guid**（真实身份）
+8. rename 文件夹 + 同步 state.md / index.md / 文档 frontmatter 的 seq 字段
+
+### 使用示例
+```
+/concord-resolve           报告冲突（不执行）
+/concord-resolve apply     自动修复
+/concord-resolve fix <guid>  修指定 guid
+```
+
+### 触发建议时机
+- 多人协作 merge 后想清理
+- 跨项目复制需求后
+- 任何"看到两个相同 seq 名字"时
+
+### 不建议时机
+- triage 阶段（已自动避让）
+- commit 前（与 git 操作混在一起）
+
+### 完整规范
+详见 `commands/concord-resolve.md` 和 `docs/requirement-architecture.md`。
+
 ## 常见问题
 **项目第一次用怎么办？**
 `/concord` 第 0 步初始化门会自动 `project-init`，无需手动。
