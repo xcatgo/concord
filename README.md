@@ -28,12 +28,14 @@
 
 ### 0.0 多需求并存（v0.4.0+）
 
-每个需求有独立 GUID（8 字符短 hash，绝对唯一）+ 独立目录 `docs/concord/<seq>-<name>/`，互不覆盖。
+每个需求有独立 GUID（标准 36 字符 UUID v4，绝对唯一）+ 独立目录 `docs/concord/<seq>-<name>/`，互不覆盖。
 
 - **guid** = 真实身份，**永不动**（agent 委派、日志、commit 关联全用它）
 - **seq + name** = 展示，可改（文件夹名 `<seq>-<name>`）
+- **元数据文档 `<name>.md`** = 该需求单一可信源（frontmatter + 阶段历史 + Git 记录 + 决策）
+- **state.md** = 全局路由（极简，只做 focus + 最小索引）
 
-主会话自动维护所有需求列表，**多需求可并存**（如同时跑 3 个需求），master 索引 `docs/concord/_index.md` 一目了然。详细架构见 `docs/requirement-architecture.md`。
+主会话自动维护所有需求列表，**多需求可并存**（如同时跑 3 个需求），master 索引 `docs/concord/_requirements.md` 一目了然。完整架构见 `docs/lifecycle-architecture.md`。
 
 ### 0.1 四个角色（agent）
 
@@ -491,6 +493,47 @@ Concord 的审查规范是**两层**：
 - **升级 Superpowers**：重跑安装脚本即会重新 clone 最新版（已装时脚本会跳过，如需强制更新先删 `~/.claude/skills/writing-plans` 再跑）。
 - **改流程规则**：想调整分级标准改 `skills/triage/SKILL.md`；想改规划模板改 `agents/planner-reviewer.md`；全局生效，所有项目共用。
 - **备份用户规范**：`usr/review-standards/` 下的规范是你的资产，建议随项目或单独备份，重装系统 / 换机器时迁移。
+
+---
+
+## 12. 项目文档索引
+
+> 全部设计文档、模板、规范都在 `references/` 和 `docs/` 下。
+
+### 设计文档（`docs/`）
+
+| 文档 | 用途 |
+|---|---|
+| `docs/lifecycle-architecture.md` | **v0.4.0+ 完整架构设计**（多需求并存、元数据文档、提交检查点、linked 自动扫描） |
+| `docs/requirement-architecture.md` | 早期 v0.4.0 架构设计（已被 lifecycle-architecture 取代，仅作历史参考） |
+| `docs/model-mapping.md` | CC GUI 下模型物化方案 |
+
+### 参考文档（`references/`）
+
+| 文档 | 用途 |
+|---|---|
+| `references/workflow-guide.md` | 工作流详细指南（状态机、对话模式、目录结构、冲突解决） |
+| `references/state-schema.md` | `state.md` schema 完整文档（v0.4.0+ 只做路由） |
+| `references/confirm-words.md` | 文字决策词表（确认/修改/中止/写文档触发词） |
+| `references/review-standards.md` | 内置多语言 review 规范 |
+| `references/model-mapping.md` | 模型映射运行时参考 |
+| `references/communication-principles.md` | **v0.4.0+ 沟通原则**（不盲从、给理由、主动提醒风险） |
+| `references/requirement-doc-template.md` | **v0.4.0+ 需求元数据文档模板** |
+
+### 项目级文档（每个项目生成）
+
+```
+docs/concord/
+├── _requirements.md                ← master 需求索引
+├── linked-projects.md              ← 项目级外部项目引用
+└── <seq>-<name>/                   ← 每个需求独立目录
+    ├── <name>.md                   ← 【元数据】单一可信源
+    ├── 00需求/
+    ├── 01规划/
+    ├── 02实施/
+    ├── 03审查/
+    └── 04总结/
+```
 
 ---
 

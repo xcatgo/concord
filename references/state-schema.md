@@ -1,8 +1,32 @@
 # state.md Schema 完整文档
 
+> [TOC]
 > 位置：`.concord/state.md`
 > 写入者：主会话（每次状态推进时）
 > 读取者：所有 agent + 主会话路由
+
+## v0.4.0+ 精简定位（重要）
+
+state.md **只做"路由"**，**不做"详细状态记录"**：
+
+| 维度 | state.md | 需求元数据文档 `<name>.md` |
+|---|---|---|
+| **职责** | 全局路由 + 最小索引 | 该需求详细状态 + 历史 + Git + 决策 |
+| **内容** | `focus_requirement` + `requirements[]`（最小字段） | frontmatter + 7 个章节 |
+| **变化频次** | 低（每次状态推进） | 中（每个 agent 动作都更新） |
+| **进版本库** | ❌（`.concord/`） | ✅（`docs/concord/<seq>-<name>/`） |
+| **冲突风险** | 低（极简） | 中（但 git diff 友好） |
+
+**单一可信源原则**：详细状态/历史/Git 记录/决策都到 `<name>.md`，state.md 不重复存储。
+
+> **为什么这样切分**：
+> - state.md 频繁变化会污染 git diff（多分支冲突）
+> - 元数据文档独立 → 每个需求"自治"、跨分支友好
+> - state.md 极简 → 启动时一次 Read 完整加载，不卡顿
+
+**字段保持不变**——下面所有 schema 仍适用，只是职责边界明确了：state.md 的字段是"路由必需"，**详细属性查询走 `<name>.md`**。
+
+## 完整示例
 
 ## 完整示例
 
@@ -10,21 +34,21 @@
 # Concord 状态
 
 # === 当前焦点（/concord 上下文） ===
-focus_requirement: a3f7e2c1                       # 纯 guid（≠ 文件夹名）
+focus_requirement: 550e8400-e29b-41d4-a716-446655440000                       # 纯 guid（≠ 文件夹名）
 focus_phase: 方案评审                              # 中文 phase
 
 # === 活跃需求（多需求并存，按最后更新时间倒序） ===
 # guid 是真实身份，seq 是展示序号，name 是短名
 # 文件夹名 = <seq>-<name>，不含 guid
 requirements:
-  - guid: a3f7e2c1                                # 8 字符短 hash（绝对唯一，工具生成）
+  - guid: 550e8400-e29b-41d4-a716-446655440000                                # 标准 36 字符 UUID v4（绝对唯一，工具生成）
     seq: 0000                                     # 4 位全局序号（仅展示用）
     name: 水印功能                                # 短名（可改）
     tier: M
     phase: 方案评审
     started_at: 2026-07-20 14:30
     last_updated: 2026-07-22 10:15
-  - guid: b9c4d5e2
+  - guid: 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a
     seq: 0001
     name: 版本号参数
     tier: S
@@ -48,7 +72,7 @@ pending: 请阅读需求文档并讨论开放问题，确认后说 ok
 
 | 字段 | 类型 | 含义 | 写入者 |
 |---|---|---|---|
-| `focus_requirement` | string | 当前 focus 的 **guid**（8 字符短 hash，**≠ 文件夹名 ≠ seq**） | /concord 路由 |
+| `focus_requirement` | string | 当前 focus 的 **guid**（标准 36 字符 UUID v4，**≠ 文件夹名 ≠ seq**） | /concord 路由 |
 | `focus_phase` | string | 当前 focus 的 phase（**中文**） | /concord 路由 |
 
 ### 活跃需求列表段
@@ -57,7 +81,7 @@ pending: 请阅读需求文档并讨论开放问题，确认后说 ok
 
 | 字段 | 类型 | 含义 | 写入者 | 备注 |
 |---|---|---|---|---|
-| `guid` | string (8 字符 hex) | **真实身份**（绝对唯一，工具生成） | triage 时生成 | **永不动** |
+| `guid` | string (36 字符 UUID v4) | **真实身份**（绝对唯一，工具生成） | triage 时生成 | **永不动** |
 | `seq` | string (4 位数字 0-pad) | 展示序号（**可能重复**） | triage 时生成 | 冲突时 /concord-resolve 改 |
 | `name` | string | 短关键字名（4-8 字） | triage 后提取 | **可改** |
 | `tier` | enum | 规模等级：`S` / `M` / `L` / `XL` / `未判定` | triage | |
