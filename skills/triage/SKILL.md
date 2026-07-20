@@ -65,7 +65,18 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
           - 纯 ASCII 输入 → 英文 kebab-case（4–8 词，全小写、连字符分隔）
           - 中英混合 → 以主导语言为准（汉字数 ≥ 英文词数 → 中文；否则英文）
         - **让用户确认/修改**：生成后展示 `需求名: <name>` 让用户确认或指定别的名字，再继续后续步骤。
-     2. **分配 seq**：扫描 `docs/concord/` 下所有 `NNNN-*` 目录，取第一个未使用的 4 位 seq。例如现有 `0000`、`0001`、`0003`，新需求用 `0002`。
+     2. **分配 seq（严格递增，从 0000 开始）**：
+        ```python
+        def alloc_seq():
+            used = scan_used_seqs()  # 扫 docs/concord/ 下所有 NNNN-* 的 4 位数字
+            if not used:
+                return "0000"          # 首次跑必须是 0000
+            return f"{max(used) + 1:04d}"  # 否则 max + 1
+        ```
+        - **首次**：`docs/concord/` 下无任何 `NNNN-*` 目录 → seq = `0000`
+        - **后续**：seq = `max(已用) + 1`，4 位 0-pad 格式化（如 `0000`、`0001`、`0002`...）
+        - **不补中间 gap**：已用 `[0000, 0002]` → 新需求 = `0003`（不补 `0001`）
+        - **seq 不唯一**——以 `guid` 为真实身份，seq 只是展示序号，冲突由 `/concord-resolve` 处理
      3. **生成完整 UUID v4**：
         - 优先：`node -e "console.log(require('crypto').randomUUID())"`。
         - Windows fallback：`powershell -NoProfile -Command "[guid]::NewGuid().ToString()"`。
