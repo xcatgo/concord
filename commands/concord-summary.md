@@ -2,9 +2,10 @@
 
 执行步骤：
 1. 委派 summarizer agent
-2. summarizer 先读 `docs/concord/04总结/` 下序号最大的上次总结
+2. summarizer 先读 `docs/concord/<focus_seq>-<focus_name>/04总结/` 下序号最大的上次总结
+   - `<focus_seq>` 和 `<focus_name>` 从 `.concord/state.md` 读 `focus_requirement`（guid）反查 `requirements[]` 获取
 3. 生成本次增量总结（只记录自上次以来的新增内容，开头注明"承接 <上次文件名> 总结"）
-4. 输出到 `docs/concord/04总结/00_YYYY-MM-DD_总结.md`（文件名日期为总结当天；同日多次总结递增序号 `01_` / `02_`）
+4. 输出到 `docs/concord/<focus_seq>-<focus_name>/04总结/00_YYYY-MM-DD_总结.md`（文件名日期为总结当天；同日多次总结递增序号 `01_` / `02_`）
 5. 内容包含：完成变更清单 / 涉及模块 / 新增修改接口 / 遗留问题 / 验收结果
 
-> 各阶段文档统一归类在 `docs/concord/`，按 `00需求` / `01规划` / `02实施` / `03审查` / `04总结` 子目录存放（子目录名不带下划线，文档文件名带 `00_` 前缀）。
+> **新架构（v0.4.0+）**：每个需求独立目录 `docs/concord/<seq>-<name>/`，5 个阶段子目录归到需求名下。summarizer 总结的是 focus 需求；多需求并存时，每个需求独立总结。详细架构见 `docs/requirement-architecture.md`。

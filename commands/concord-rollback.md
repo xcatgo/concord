@@ -21,48 +21,57 @@
 
 # 归档范围（按当前 phase → 目标 phase 决定）
 
-| 当前 phase | 目标 phase | 归档哪些目录 | 保留哪些目录 |
+> 所有路径基于需求文件夹 `docs/concord/<seq>-<name>/` 下。
+
+| 当前 phase | 目标 phase | 归档哪些子目录 | 保留哪些子目录 |
 |---|---|---|---|
-| PLAN_REVIEW | REQUIREMENT | `01规划/` | `00需求/` |
-| PLAN_APPROVED | REQUIREMENT | `01规划/` | `00需求/` |
-| PLAN_APPROVED | PLAN_REVIEW | `01规划/`（重做审核） | `00需求/` |
-| IMPLEMENTING | PLAN_REVIEW | `02实施/` | `00需求/`、`01规划/` |
-| IMPLEMENTING | REQUIREMENT | `01规划/`、`02实施/` | `00需求/` |
-| IMPLEMENTED | PLAN_REVIEW | `02实施/` | `00需求/`、`01规划/` |
-| IMPLEMENTED | IMPLEMENTING | `02实施/` 的批次/单测报告（**保留设计文档不动**） | `00需求/`、`01规划/` |
-| REVIEWING | IMPLEMENTING | `03审查/` | 其它全保留 |
-| REVIEWING | 更早 | 倒推归档 | 视情况 |
-| DONE | 任一 | 同上 | 视情况 |
+| 方案评审 | 需求确认 | `01规划/` | `00需求/` |
+| 方案已定 | 需求确认 | `01规划/` | `00需求/` |
+| 方案已定 | 方案评审 | `01规划/`（重做审核） | `00需求/` |
+| 实施中 | 方案评审 | `02实施/` | `00需求/`、`01规划/` |
+| 实施中 | 需求确认 | `01规划/`、`02实施/` | `00需求/` |
+| 已实施 | 方案评审 | `02实施/` | `00需求/`、`01规划/` |
+| 已实施 | 实施中 | `02实施/` 的批次/单测报告（**保留设计文档不动**） | `00需求/`、`01规划/` |
+| 审查中 | 实施中 | `03审查/` | 其它全保留 |
+| 审查中 | 更早 | 倒推归档 | 视情况 |
+| 已完成 | 任一 | 同上 | 视情况 |
 
 **`04总结/` 永不归档**（历史总结本身就有价值）。
 
 # 归档动作（移动 = A 语义）
 
-1. 在 `.concord/archive/` 下按被归档目录分子目录：
+1. 在 `.concord/archive/` 下按"需求 guid + 阶段子目录"嵌套：
    ```
    .concord/archive/
-     01规划/
-       2026-07-20_1430/
-         00_方案评审_archived_2026-07-20_1430.md
-         02_提案_archived_2026-07-20_1430.md
-         03_设计_archived_2026-07-20_1430.md
-         04_任务_archived_2026-07-20_1430.md
-         01_意图锁与硬约束_archived_2026-07-20_1430.md
-         _log.md     ← 记录：YYYY-MM-DD HH:MM 从 phase=X 回退到 Y，归档原因（用户原文摘录）
-     02实施/
-       2026-07-20_1430/
-         ...
+     <guid>/
+       <seq>-<name>/
+         01规划/
+           2026-07-20_1430/
+             00_方案评审_archived_2026-07-20_1430.md
+             02_提案_archived_2026-07-20_1430.md
+             03_设计_archived_2026-07-20_1430.md
+             04_任务_archived_2026-07-20_1430.md
+             01_意图锁与硬约束_archived_2026-07-20_1430.md
+             _log.md     ← 记录：YYYY-MM-DD HH:MM 从 phase=X 回退到 Y，归档原因（用户原文摘录）
+         02实施/
+           2026-07-20_1430/
+             ...
    ```
+   - **第 1 层** `<guid>`：需求真实身份（8 字符 hash）—— 保证不同需求互不污染
+   - **第 2 层** `<seq>-<name>`：展示用——还原时知道是哪个需求
+   - **第 3 层** 阶段子目录
+   - **第 4 层** 时间戳
 2. **`.concord/archive/` 本来就 `.gitignore` 不推远程**，占空间只占本地。
 3. 时间戳格式 `YYYY-MM-DD_HHMM`（精确到分钟），避免同日多次回退冲突。
 4. 不删除：旧的方案/设计/任务/批次记录/测试报告一律保留，仅换位置 + 加后缀。
+5. **多需求并存时**：每个需求的回退独立归档（按 guid 隔离），互不干扰。
 
 # 删除语义（`--delete`，B 语义，不推荐）
 
 1. 直接 `rm` 范围内的所有文档。
 2. 往 `.concord/archive/_rollback-log.md` 追加一行：
    ```
-   ## YYYY-MM-DD HH:MM
+   ## YYYY-MM-DD HH:MM  guid=<guid>  seq=<seq>  name=<name>
    - 从 phase=X 回退到 Y
    - 删除：01规划/02_提案.md、01规划/03_设计.md、...
    - 原因：<用户原文摘录>
@@ -91,33 +100,33 @@
    - `status` → 显示当前 phase、可回退目标、范围内目录清单，不执行任何动作。
 
 2. 校验合法性
-   - 目标 phase 必须是 INIT/REQUIREMENT/PLAN_REVIEW/PLAN_APPROVED/IMPLEMENTING/IMPLEMENTED 之一。
+   - 目标 phase 必须是以下之一（**中文**）：`初始化` / `需求确认` / `方案评审` / `方案已定` / `实施中` / `已实施` / `审查中` / `已完成`
    - 目标 phase 在状态机有序列表中必须早于当前 phase：
      ```
-     INIT → REQUIREMENT → PLAN_REVIEW → PLAN_APPROVED → IMPLEMENTING → IMPLEMENTED → REVIEWING → DONE
+     初始化 → 需求确认 → 方案评审 → 方案已定 → 实施中 → 已实施 → 审查中 → 已完成
      ```
-   - 当前 phase = DONE 时仍允许回退（极少用，但合法——比如审查后想重做实施）。
+   - 当前 phase = 已完成 时仍允许回退（极少用，但合法——比如审查后想重做实施）。
 
 3. 确认（涉及文档移动 + 状态改动，必须二次确认）
    - 显示：
-     - 当前 phase → 目标 phase
+     - 当前需求：`<guid>` (`<seq>-<name>`)，phase `<当前 phase>` → 目标 phase `<目标 phase>`
      - 即将归档的目录清单（含文件数）
      - 即将保留的目录清单
-     - 代码改动是否涉及（IMPLEMENTING/IMPLEMENTED 回退到 PLAN_REVIEW/REQUIREMENT 时提示"代码改动请按 git 操作，详见下方指引"）
+     - 代码改动是否涉及（`实施中`/`已实施` 回退到 `方案评审`/`需求确认` 时提示"代码改动请按 git 操作，详见下方指引"）
    - 用 `AskUserQuestion` 问你「确认执行？」选项：确认 / 取消。
 
 4. 执行
    - 若 `--archive`（默认）：
-     - 对每个被归档目录，在 `.concord/archive/<stagedir>/<时间戳>/` 下建子目录。
+     - 对每个被归档目录，在 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/` 下建子目录。
      - 用 `mv` 把原文件移过去，加 `_archived_<时间戳>` 后缀。
      - 写 `_log.md`。
    - 若 `--delete`：
      - 用 `rm` 删除范围内所有文件。
-     - 追加 `.concord/archive/_rollback-log.md`。
-   - 更新 `.concord/state.md`：`phase` 改目标、`pending` 改目标阶段默认的待办、`log` 追加。
+     - 追加 `.concord/archive/_rollback-log.md`（含 guid/seq/name）。
+   - 更新 `.concord/state.md`：focus 需求的 `phase` 改目标、`pending` 改目标阶段默认的待办、`log` 追加。
 
 5. 完成反馈
-   - 报告：已归档到 `.concord/archive/<stagedir>/<时间戳>/`（路径列表），或已删除（文件列表）。
+   - 报告：已归档到 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/`（路径列表），或已删除（文件列表）。
    - 若涉及代码改动 → 输出 git 操作指引（见上表），明确说"未自动执行，请按需选择"。
    - 提示：现在处于 `<新 phase>`，下一步该做什么（按目标阶段的默认 pending 走）。
 
@@ -136,8 +145,9 @@
 # 注意
 
 - **不擅自 git 操作**：代码改动只能用户自己决定，Concord 只给指引。
-- **不擅自动 tier/change**：回退不修改 `tier`（规模等级不回退）、不修改 `change`（变更名不变，新方案在同一个变更名下重做）。
+- **不擅动 tier/seq/name**：回退不修改 `tier`（规模等级不回退）、不修改 `seq`（序号不动）、不修改 `name`（短名不动）——guid 永远不动。
 - **`unit_tests` 不动**：用户曾选过"不写单测"的状态保留。
-- **`00需求/` 默认不归档**：需求文档是基础事实，回退到 REQUIREMENT 时由用户决定要不要在 planner 引导下重写（不改就保留）。
-- **归档不可逆**：移动后想找回旧版本从 `.concord/archive/<stagedir>/<时间戳>/` 拷回即可；但如果用 `--delete`，原文就没了。
+- **`00需求/` 默认不归档**：需求文档是基础事实，回退到 `需求确认` 时由用户决定要不要在 planner 引导下重写（不改就保留）。
+- **归档不可逆**：移动后想找回旧版本从 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/` 拷回即可；但如果用 `--delete`，原文就没了。
 - **多次回退**：同一目录可被归档多次（每次建新的时间戳子目录），互不影响。
+- **多需求并存**：回退只影响当前 focus 需求，其他活跃需求 entry 不动。
