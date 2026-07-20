@@ -26,6 +26,15 @@
 
 不用懂原理，记住这四件事就能用：
 
+### 0.0 多需求并存（v0.4.0+）
+
+每个需求有独立 GUID（8 字符短 hash，绝对唯一）+ 独立目录 `docs/concord/<seq>-<name>/`，互不覆盖。
+
+- **guid** = 真实身份，**永不动**（agent 委派、日志、commit 关联全用它）
+- **seq + name** = 展示，可改（文件夹名 `<seq>-<name>`）
+
+主会话自动维护所有需求列表，**多需求可并存**（如同时跑 3 个需求），master 索引 `docs/concord/_index.md` 一目了然。详细架构见 `docs/requirement-architecture.md`。
+
 ### 0.1 四个角色（agent）
 
 | 角色 | 干什么 | 用什么模型档 | 你能看到它 |
@@ -272,12 +281,14 @@ Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需�
 
 | 命令 | 作用 | 何时用 |
 |---|---|---|
-| `/concord <需求>` | 启动完整工作流（triage 判级 → 按级别委派 agent → 遇决策点停下） | 提任何开发需求时 |
+| `/concord <需求>` | 启动完整工作流（triage 判级 → 按级别委派 agent → 遇决策点停下）；支持 `/concord <guid>` 切换 focus | 提任何开发需求时 |
+| `/concord-list [active\|archived\|<guid>\|focus <guid>\|new]` | 列出/管理所有需求（活跃 + 已归档） | 多需求并存时查看/切换 focus |
 | `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
 | `/concord-link <项目名或路径>` | 注册外部项目引用（按名搜索或绝对路径，确认后写入 .concord/linked-projects.md） | 想让本项目 AI 参考另一个项目源码时 |
 | `/concord-model apply` | 把当前 cc switch provider 的模型映射物化进部署态 agent（解决 CC GUI 下 subagent 别名不生效） | codemoss/CC GUI 环境、切了 provider 后 |
-| `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concond/archive/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
+| `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concord/archive/<guid>/<seq>-<name>/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
+| `/concord-resolve [apply\|status\|fix <guid>]` | 自动解决需求 seq 冲突（基于 guid 判定真实身份，仅 rename seq 文件夹） | 多人协作 merge 后、跨项目复制需求后清理 |
 
 > 命令名带 `concord-` 前缀，避免与 Claude Code 内置命令（如 `/review` 审 PR）冲突。
 
@@ -394,14 +405,18 @@ concord/
 │   ├── concord-link.md          # /concord-link 注册外部项目引用
 │   ├── concord-model.md         # /concord-model 模型映射物化（CC GUI 下必用）
 │   ├── concord-rollback.md      # /concord-rollback 跨阶段回退（归档旧文档 + 改 state）
+│   ├── concord-list.md          # /concord-list 列出/管理所有需求（多需求并存）
+│   ├── concord-resolve.md       # /concord-resolve 自动解决 seq 冲突
 │   └── concord-decision-test.md # /concord-decision-test 决策交互自测（唯一测试命令）
 ├── references/
-│   ├── workflow-guide.md        # 工作流详细指南（14 步 + 各级路径 + 契约机制）
+│   ├── workflow-guide.md        # 工作流详细指南（14 步 + 各级路径 + 契约机制 + 冲突解决）
 │   ├── review-standards.md      # 内置多语言 review 规范（通用维度 + C/C++/Java/Python/Node/Go）
-│   ├── confirm-words.md         # 文字决策词表（确认/修改/中止，灵活匹配）
-│   └── model-mapping.md         # 模型映射运行时参考（机制 + 兼容性边界 + 排查）
+│   ├── confirm-words.md         # 文字决策词表（确认/修改/中止/回退，灵活匹配）
+│   ├── model-mapping.md         # 模型映射运行时参考（机制 + 兼容性边界 + 排查）
+│   └── state-schema.md          # state.md 完整 schema 文档（中文 phase + 双标识 + 写入规则）
 ├── docs/
-│   └── model-mapping.md         # ★ 模型映射设计文档（根因 + 方案 + 兼容性，供确认/回溯）
+│   ├── model-mapping.md         # ★ 模型映射设计文档（根因 + 方案 + 兼容性，供确认/回溯）
+│   └── requirement-architecture.md  # ★ 需求级架构设计（多需求并存 + seq+guid + 冲突解决）
 ├── usr/                         # ★ 用户区：集中存放 team 规范等用户数据（升级时不覆盖）
 │   └── review-standards/        # 规范仓库，用于存放强制层 _team.md（由你创建）
 │       └── README.md            # 本目录说明
