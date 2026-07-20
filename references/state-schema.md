@@ -1,0 +1,138 @@
+# state.md Schema 完整文档
+
+> 位置：`.concord/state.md`
+> 写入者：主会话（每次状态推进时）
+> 读取者：所有 agent + 主会话路由
+
+## 完整示例
+
+```markdown
+# Concord 状态
+
+# === 当前焦点（/concord 上下文） ===
+focus_requirement: a3f7e2c1                       # 纯 guid（≠ 文件夹名）
+focus_phase: 方案评审                              # 中文 phase
+
+# === 活跃需求（多需求并存，按最后更新时间倒序） ===
+# guid 是真实身份，seq 是展示序号，name 是短名
+# 文件夹名 = <seq>-<name>，不含 guid
+requirements:
+  - guid: a3f7e2c1                                # 8 字符短 hash（绝对唯一，工具生成）
+    seq: 0000                                     # 4 位全局序号（仅展示用）
+    name: 水印功能                                # 短名（可改）
+    tier: M
+    phase: 方案评审
+    started_at: 2026-07-20 14:30
+    last_updated: 2026-07-22 10:15
+  - guid: b9c4d5e2
+    seq: 0001
+    name: 版本号参数
+    tier: S
+    phase: 需求确认
+    started_at: 2026-07-22 09:00
+    last_updated: 2026-07-22 09:00
+
+# === 当前 focus 的日志 ===
+log:
+  - 2026-07-20 14:30 初始化完成
+  - 2026-07-20 14:35 需求确认完成
+  - 2026-07-22 10:15 进入方案评审
+
+# === 快捷 ===
+pending: 请阅读需求文档并讨论开放问题，确认后说 ok
+```
+
+## 字段说明
+
+### 焦点段
+
+| 字段 | 类型 | 含义 | 写入者 |
+|---|---|---|---|
+| `focus_requirement` | string | 当前 focus 的 **guid**（8 字符短 hash，**≠ 文件夹名 ≠ seq**） | /concord 路由 |
+| `focus_phase` | string | 当前 focus 的 phase（**中文**） | /concord 路由 |
+
+### 活跃需求列表段
+
+`requirements` 是一个 YAML 列表，每项包含：
+
+| 字段 | 类型 | 含义 | 写入者 | 备注 |
+|---|---|---|---|---|
+| `guid` | string (8 字符 hex) | **真实身份**（绝对唯一，工具生成） | triage 时生成 | **永不动** |
+| `seq` | string (4 位数字 0-pad) | 展示序号（**可能重复**） | triage 时生成 | 冲突时 /concord-resolve 改 |
+| `name` | string | 短关键字名（4-8 字） | triage 后提取 | **可改** |
+| `tier` | enum | 规模等级：`S` / `M` / `L` / `XL` / `未判定` | triage | |
+| `phase` | string | 该需求独立的中文 phase | 状态推进时 | |
+| `started_at` | string (ISO 8601) | 创建时间 | triage | |
+| `last_updated` | string (ISO 8601) | 最后状态推进时间 | 每次状态推进 | |
+
+### 日志段
+
+`log` 是一个时间倒序的列表（旧的在后、新的在前），每项格式：
+```
+- YYYY-MM-DD HH:MM <动作描述>
+```
+
+### 快捷段
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `pending` | string | 当前 focus 的待办提示，按 `focus_phase` 派生 |
+
+## phase 枚举（中文）
+
+| 中文 | 英文别名 | 含义 | 转移方向 |
+|---|---|---|---|
+| `初始化` | INIT | 无状态/未初始化 | → 需求确认 |
+| `需求确认` | REQUIREMENT | 需求起草与讨论中 | → 方案评审（M/L/XL）/ 实施中（S） |
+| `方案评审` | PLAN_REVIEW | 审核与产出实施文档中（仅 M/L/XL） | → 方案已定 |
+| `方案已定` | PLAN_APPROVED | 实施文档已就绪 | → 实施中 |
+| `实施中` | IMPLEMENTING | implementer 运行中 | → 已实施 |
+| `已实施` | IMPLEMENTED | 实施完成 | → 审查中 |
+| `审查中` | REVIEWING | code-reviewer 运行中 | → 已完成 |
+| `已完成` | DONE | 审查完成 | → 已归档（可选） |
+| `已归档` | ARCHIVED | 显式归档 | 终态 |
+
+**严格有序**（不能跳）：`初始化 → 需求确认 → 方案评审 → 方案已定 → 实施中 → 已实施 → 审查中 → 已完成 → 已归档`
+
+## 兼容迁移
+
+老 state.md 格式（`phase: REQUIREMENT` 单字段）：
+
+检测到旧格式时，**主会话自动迁移**：
+1. 旧 `phase` → 转为 `focus_phase`（中文化：`REQUIREMENT` → `需求确认`）
+2. 旧 `tier` → 派生一个 guid + seq=0000 + name="未命名" 需求
+3. 旧 `log` → 转为新 `log`
+4. 旧 `pending` → 派生新 `pending`
+5. `focus_requirement` 设为新生成的 guid
+
+迁移仅在主会话首次读到老格式时执行一次，迁移过程会在 log 追加一行"YYYY-MM-DD HH:MM 自动迁移自老格式"。
+
+老项目（按用户决定**不迁移**）：维持扁平，主会话识别到时给提示"建议用 /concord-rollback 归档后重建"。
+
+## 双标识关系（关键）
+
+| 标识 | 唯一性 | 进文件夹名？ | 用途 |
+|---|---|---|---|
+| `guid` | **绝对唯一** | ❌ | state 索引、agent 委派、日志、commit 关联 |
+| `seq` | 项目内唯一 | ✅ | 文件夹名、index 排序 |
+| `name` | 不唯一 | ✅ | 文件夹名、index 展示 |
+
+**核心规则**：
+- **真实身份 = guid**（永远不变、永远唯一）
+- **展示形式 = seq-name**（可改、可能重复）
+- seq/name 改了不影响 guid；guid 改了 seq/name 不变
+- agent 委派、日志、commit 关联——**全部基于 guid**
+
+## 写入规则
+
+1. **append-only log**：`log` 永远只追加，不删除
+2. **聚焦修改**：状态推进只改 focus 对应的 entry（其他活跃需求 entry 不动）
+3. **时间戳 ISO 8601**：`YYYY-MM-DD HH:MM` 格式（不要带秒、不要带时区）
+4. **中文 phase 优先**：写文件时用中文，英文别名仅用于文档/兼容
+
+## 读取规则
+
+- 主会话用 Read 工具读
+- agent 用 Read 工具读
+- 解析时容错：字段缺失视为空、未知 phase 视为 `初始化`
+- 多需求并存时**不假定顺序**——按 `last_updated` 倒序展示

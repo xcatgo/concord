@@ -36,7 +36,7 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
 
 ## 判定步骤
 0. **开工前模型自检（codemoss 环境）**
-   - 若 `~/.codemoss/config.json` 存在（codemoss/cc switch 环境）：
+   - 若 `~/.codemoss/config.json`存在（codemoss/cc switch 环境）：
      - 读 `claude.current` 与该 provider 的 `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL`。
      - 读指纹 `~/.claude/.concord-model-sync.json`。
      - **一致**（providerId 与三档都相同）→ 跳过，不重写。
@@ -45,12 +45,39 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
        改完提示用户重启 CC GUI（若当前会话已加载旧 agent）。
    - 若 `~/.codemoss/config.json` 不存在（官方 CLI）→ 跳过，别名经 env 已正常解析。
    - 目的：切 provider 后自动把模型刷对，避免 subagent 仍请求旧模型致 503。
-1. 读需求描述
-2. 用 Grep/Glob 扫描可能涉及的文件和模块（看 import/依赖关系）
-3. 估算影响范围：文件数、是否跨模块、是否动对外接口
-4. 给出级别 + 理由，例如："判定为 L 级，因为涉及 auth 和 pdf 两个模块，影响 7 个文件"
-5. 告知用户将走的流程路径（用到的决策点和 agent）
-6. 用户无异议 → 按级别委派对应 agent
+1. **生成 GUID 与 seq（**新需求**架构）**
+   - **生成 GUID**（真实身份，绝对唯一，工具生成）：
+     - 按优先级探测命令，第一个成功即用：
+       1. `node -e "console.log(crypto.randomUUID())"`（CC GUI 必可用）
+       2. `powershell -NoProfile -Command "[guid]::NewGuid().ToString()"`（Windows 兼容）
+       3. AI 兜底（`ai-<date +%s%N 后 13 位>`，仅极端环境）
+     - 验证输出符合 `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+   - **分配 seq**（4 位展示序号，**预防式避让重号**）：
+     - 扫 `docs/concord/` 下所有 `NNNN-*` 目录
+     - 取**第一个未使用**的 seq（不是 max+1，是找空位）
+     - 例：现有 `0000`, `0001`, `0003` → 下一个用 `0002`（不是 `0004`）
+   - **提取需求名**（4-8 字短关键字）：
+     - 读用户在**本需求首次输入**的真实需求描述
+     - 用 LLM 提取 4-8 字关键字（如"为图片加个水印功能" → "水印功能"）
+     - fallback：用需求文档标题 / "未命名需求"占位
+     - 让你确认/修改（选项框）
+   - **写 state.md 新条目**：
+     ```yaml
+     - guid: <生成>
+       seq: <分配>
+       name: <提取>
+       tier: <本步骤判定>
+       phase: 需求确认
+       started_at: <当前 ISO 时间>
+       last_updated: <同上>
+     ```
+   - **建需求文件夹**：`docs/concord/<seq>-<name>/`（5 个子目录按需创建）
+2. 读需求描述
+3. 用 Grep/Glob 扫描可能涉及的文件和模块（看 import/依赖关系）
+4. 估算影响范围：文件数、是否跨模块、是否动对外接口
+5. 给出级别 + 理由，例如："判定为 L 级，因为涉及 auth 和 pdf 两个模块，影响 7 个文件"
+6. 告知用户将走的流程路径（用到的决策点和 agent）
+7. 用户无异议 → 按级别委派对应 agent
 
 ## 委派对应关系
 - S → implementer → code-reviewer
