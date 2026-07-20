@@ -132,95 +132,224 @@ bash scripts/install.sh
 
 ## 3. 模拟使用场景
 
-下面用两个虚拟项目场景演示（Concord 与项目语言无关，C++/Go/Python/JS 等任意语言都适用）。
+> **版本说明**：本节按 **v0.4.0+** 行为编写。v0.4.0 之前版本（单需求 / 无 `<name>.md` / 无 commit 检查点 / 无对话优先）行为差异较大，详见 [§0.0 多需求并存](#00-多需求并存v040) 和 [§12 项目文档索引](#12-项目文档索引)。
+
+下面用 4 个场景演示 v0.4.0+ 工作流：**单需求完整链路、多需求并存、沟通原则、commit 检查点**。
 
 ### 虚拟项目：ImgTool
-一个图片处理命令行工具，语言不限（假设是某个团队内部的通用工具）。
 
-### 场景 A：S 级 —— 给 ImgTool 加 `--version` 参数
+图片处理命令行工具（语言不限，C++/Go/Python 都适用）。
+
+---
+
+### 场景 A：S 级 —— 给 ImgTool 加 `--version` 参数 [v0.4.0+]
 
 **你输入：**
 ```
 /concord 给 ImgTool 的命令行入口加一个 --version 参数，打印当前版本号
 ```
 
-**实际发生：**
-1. `triage` 判定为 **S**（只改命令行入口一个文件，不跨模块）。
-2. 走 S 级路径：planner-reviewer 几乎不介入，直接派 **implementer** 改代码（TDD：先写个断言版本号输出的小测试，再加实现）。
-3. 改完派 **code-reviewer** 审查。
+**实际发生（v0.4.0+ 完整链路）：**
 
-**你要做：** 基本不用管。如果想看过程，implementer 会汇报改了哪个文件、测试是否通过。
+1. **triage 判级 + 元数据** [v0.4.0+]
+   - 检测 state.md → 无活跃需求 → `new_requirement=true`
+   - 判定 S（只改一个文件）
+   - 创建 `<add-version-flag>.md`（frontmatter: GUID/seq/status/phase）
+   - master 索引 `_requirements.md` 追加新行
 
-**预期结果：** `--version` 能打印版本号，无编译警告，code-reviewer 通过。
+2. **planner-reviewer 开工检查**（首次用 → 自动 `project-init`）
+
+3. **◆ DP1 需求确认** [v0.4.0+ 对话优先]
+   - planner 在主会话复述（**不直接生成文档**）：
+     > 我的理解：在 main.cpp 入口处加 `--version` 参数，输出 `IMAGE_TOOL_VERSION` 常量。不改其他行为。对吗？
+   - 你回复"对"
+
+4. **implementer 实施**（TDD：先写版本号输出测试）
+
+5. **v0.4.0+ commit 检查点** [v0.4.0+ 新增]
+   - implementer 每批完成后**自动弹出**：
+     > 本批改动：
+     > - M src/main.cpp
+     > - M tests/test_version.cpp
+     > - Untracked: 无
+     > - 拟定 message: `Requirement-550e8400-e29b-41d4-a716-446655440000/0001/add-version-flag: 实现 --version 参数`
+     > - 是否接受？(y/n)
+   - 你回复 `y` → 执行 `git commit`
+   - `<add-version-flag>.md` **自动追加**"Git 记录"章节：
+     ```
+     - abc1234 (2026-07-20) 实现 --version 参数
+       - src/main.cpp, tests/test_version.cpp
+     ```
+
+6. **code-reviewer 审查**（结果写入 `<add-version-flag>.md`）
+
+7. **阶段总结** [v0.4.0+ 同步元数据]
+   - `/concord-summary` → frontmatter `status: planning → done`
+
+**你要做：** DP1 回"对" / commit 检查点回"y" / 完成时 `/concord-summary`
+
+**预期结果：**
+- `--version` 可用，无编译警告
+- `git log` 有 `Requirement-...` 格式 commit
+- `<add-version-flag>.md` 完整记录全生命周期
 
 ---
 
-### 场景 B：L 级 —— 给 ImgTool 增加批量图片压缩功能
+### 场景 B：L 级 —— 给 ImgTool 增加批量图片压缩功能 [v0.4.0+]
 
 **你输入：**
 ```
-/concord 给 ImgTool 增加批量压缩图片的功能，支持指定压缩质量、输出目录、并发数
+/concord 给 ImgTool 增加批量压缩图片的功能，支持压缩质量/输出目录/并发数
 ```
 
-**实际发生（完整链路）：**
+**实际发生（v0.4.0+ 完整链路）：**
 
-```
-[1] 你输入需求
-     ↓
-[2] triage 判级 → L（跨模块：参数解析 + 新建压缩引擎 + 改 IO/并发）
-     ↓
-[3] planner-reviewer 开工检查 → 首次用，自动跑 project-init：
-     · 创建 .concord/project.md（技术栈：语言版本 / 框架 / 构建工具）
-     · 建 docs/concord/ 工作流文档树（00需求 / 01规划 / 02实施 / 03审查 / 04总结）
-     ↓
-[4] ◆ DP1 需求确认
-     planner 复述："我的理解：新增批量压缩，输入是质量/输出目录/并发数，
-     输出是压缩后的图片。不改变单图处理流程、不动上传逻辑。对吗？"
-     → 你回复："对"
-     ↓
-[5] 规划：planner 产出（落在 `docs/concord/01规划/`）
-     · 02_提案.md（为什么做）
-     · 03_设计.md（顶部带"意图锁：为图片添加批量压缩，不改动单图处理流程"）
-     · 04_任务.md（每个任务带"硬约束"，如：压缩后不得明显失真 / 不破坏原图 EXIF 信息）
-     ↓
-[6] planner 自审（结构化评审，不通过打回重做）
-     ↓
-[7] ◆ DP2 终审方案 → 你看 03_设计.md，确认方向
-     ↓
-[8] 实施方案细化：tasks 拆到可勾选步骤
-     ↓
-[9] 实施前审核
-     ↓
-[10] ◆ DP3 确认实施 → 你说"可以"
-     ↓
-[11] implementer 实施：
-     · 开工先读 03_设计.md 的"意图锁"
-     · 按 TDD：先写失败测试（压缩后文件大小应小于原图且可正常打开）
-     · 每完成一个 task 对照"硬约束"检查
-     · 每 3~5 个任务一批，◆ DP4 批次确认：汇报"本批完成 X，下一批改 Y"
-       → 你回复"继续"
-     ↓
-[12] code-reviewer 审查：五维度（正确性/健壮性/边界/并发安全/构筑），有 blocker 打回 implementer
-     ↓
-[13] 你喊 /concord-summary → summarizer 读上次总结，只追加本次新增
-     ↓
-[14] Concord 自管归档（快照存入 .concord/archive/）
-```
+1. **triage 判级 + 元数据**
+   - 判定 L（跨模块：参数解析 + 压缩引擎 + 并发控制）
+   - 创建 `<batch-compress>.md`（seq=0002）
 
-**你要做：**
-- DP1 回复"对"
-- DP2 看方案文档，确认
-- DP3 说"可以"
-- DP4（每批）说"继续"
-- 最后喊 `/concord-summary`
+2. **◆ DP1 对话优先 + 沟通原则** [v0.4.0+]
+   - planner 在主会话复述（**不直接生成文档**）：
+     > 我的理解：新增批量压缩子命令，
+     > input=输入目录, quality=1-100, output=输出目录, jobs=N。
+     > 不改变单图处理流程，保持原 EXIF 信息。
+     >
+     > 我注意到 quality 默认 75 偏激进（高压缩/有损），
+     > 建议默认 85（更平衡）。对吗？
+   - 你回复"对，默认 85"
+   - 决策自动写入 `<batch-compress>.md` 的"决策记录"章节
 
-**预期结果：** 批量压缩功能可用、单图处理流程未受影响、有总结文档、变更被 Concord 归档到 `.concord/archive/`。
+3. **规划产物** 落到 `docs/concord/0002-batch-compress/00需求/01规划/02实施/03审查/04总结/`
+   - `<batch-compress>.md` 元数据文档同步维护
+
+4. **◆ DP2 终审 + 沟通原则** [v0.4.0+]
+   - 你看 design.md 后，agent **主动指出风险**：
+     > jobs=N 在 Windows 上并发受限（IOCP 限制），
+     > 建议默认 N=min(8, CPU核心数)，
+     > 用 std::async + semaphore 限制并发度
+   - 你采纳 → 决策写入元数据
+
+5. **◆ DP3 确认实施**
+
+6. **实施分批 + commit 检查点** [v0.4.0+]
+   - 第 1 批：参数解析 → commit `Requirement-.../0002/batch-compress: 参数解析`
+   - 第 2 批：压缩引擎 → commit `...: 压缩引擎`
+   - 第 3 批：并发控制 → commit `...: 并发控制`
+   - 每批 commit 哈希**自动回填** `<batch-compress>.md`
+
+7. **code-reviewer 审查**（结果写入 `<batch-compress>.md`）
+
+8. **阶段总结** → `<batch-compress>.md` `status: planning → done`
+
+**你要做：** DP1/DP2/DP3 拍板 / 每批 commit 回"y" / 完成时 `/concord-summary`
+
+**预期结果：**
+- 批量压缩功能可用，单图处理流程未受影响
+- `git log` 有 3 个 `Requirement-...` 格式 commit
+- `<batch-compress>.md` 完整记录所有决策 + commit + 审查
 
 ---
 
-## 4. 详细使用步骤（端到端）
+### 场景 C：多需求并存 [v0.4.0+ 新增能力]
 
-以场景 B 为例，一步步照着做：
+> v0.4.0 之前版本只能串行处理一个需求。
+
+```
+已有：0001 (--version) 已完成归档
+state.md 路由表为空
+
+你输入 A：/concord 加 --debug 参数
+  → triage 创建 0002 (<add-debug-flag>.md)，等待 DP1
+
+你立刻输入 B：/concord 重构 main.cpp 参数解析
+  → triage 检测到 0002 还在 DP1
+  → [v0.4.0+ 新增] 主动询问：
+     "检测到 0002 还在 DP1，这个新需求：
+      A) 加入 0002 一起规划
+      B) 独立创建 0003
+      C) 替换 0002"
+  → 你选 B → 创建 0003 (<refactor-args>.md)
+```
+
+**主会话视角（`_requirements.md`）：**
+```
+0001 ✓ 已完成 add-version-flag
+0002 📋 规划中 add-debug-flag (DP1 待确认)
+0003 📋 规划中 refactor-args (DP1 待确认)
+```
+
+**切换命令：**
+- `/concord 0002` → 跳到 0002 继续 DP1
+- `/concord 0003` → 跳到 0003
+- `/concord-list` → 列出所有需求 + 状态
+- 每个需求独立 commit、独立 `<name>.md`
+
+---
+
+### 场景 D：沟通原则 —— Agent 主动质疑 [v0.4.0+ 新增]
+
+> v0.4.0+ 所有 agent 顶部加载 `references/communication-principles.md`，要求不盲从用户。
+
+**示例 1：agent 主动质疑 + 给替代方案**
+
+```
+你：/concord 把日志系统改成单例模式
+
+planner：
+  我需要先澄清一下你的需求。
+
+  [v0.4.0+ 沟通原则触发]
+  ImgTool 日志是多模块共享的：
+    - main.cpp 启动期就有日志调用
+    - 压缩引擎异步线程
+    - 错误处理回调
+
+  单例的问题：
+    1. 启动期未初始化会段错误
+    2. 退出期异步线程销毁有竞态
+    3. 测试无法 mock
+
+  替代方案：
+    A) 静态函数 + 全局对象（最简单）
+    B) 依赖注入（推荐，可测试）
+    C) Service Locator（折中）
+
+  你的意图是？
+```
+
+**示例 2：用户坚持时，agent 不强行反对但加保护**
+
+```
+你：就用单例吧，我不在意测试
+
+planner：
+  明白。我会加两个保护措施：
+    1. main() 入口显式初始化（防启动期崩溃）
+    2. 退出期 flush + 标记只读（防退出期竞态）
+
+  增加 ~20 行代码，能避免最常见的两个崩溃。接受吗？
+
+  → 你：接受
+  → 决策写入 <name>.md：用户明确要求单例，agent 附加启动/退出保护
+```
+
+**沟通原则 6 条：**
+1. 不盲从用户（觉得有问题会明确说出来）
+2. 主动给理由（不是"我觉得不好"，而是"会引入 X 问题"）
+3. 给替代方案（不止指出问题，还给可执行方案）
+4. 主动提醒风险（不藏私）
+5. 不假装同意（反对时明确表态）
+6. 讨论而非争论（用户拍板后执行）
+
+所有决策写入 `<name>.md` 的"决策记录"章节。
+
+---
+
+## 4. 详细使用步骤（端到端）[v0.4.0+]
+
+> **版本说明**：本节按 **v0.4.0+** 行为编写。每个步骤会标 `[v0.4.0+]` 提示相比之前版本的变化。
+
+以场景 B（批量压缩）为例，一步步照着做：
 
 ### 步骤 1：打开项目与 CC GUI
 在 CLion（或任意装了 Claude Code 扩展的 IDE）打开你的项目，确保 CC GUI 面板已加载（能看到对话框）。
@@ -228,54 +357,138 @@ bash scripts/install.sh
 ### 步骤 2：启动工作流
 在对话框输入：
 ```
-/concord 给 ImgTool 增加批量图片压缩功能，支持指定压缩质量、输出目录、并发数
+/concord 给 ImgTool 增加批量图片压缩功能，支持压缩质量/输出目录/并发数
 ```
 回车后，主 agent 会加载 `triage` 技能判级。
 
 ### 步骤 3：看分级结果
-CC GUI 会显示类似：`[triage] 判定级别：L（跨模块，多文件）`。
+CC GUI 会显示：`[triage] 判定级别：L（跨模块，多文件）`。
 > 觉得判错？直接说"这其实是 M 级"，主 agent 会调整路径。
 
 ### 步骤 4：首次使用 —— 自动初始化（仅第一次）
-如果是项目第一次用 Concord，planner-reviewer 会检测到没有 `.concord/project.md`，自动运行 `project-init`：
-- 它创建 `.concord/project.md` 技术栈模板
-- 提示你确认技术栈（语言版本 / 框架 / 构建工具）
+如果是项目第一次用 Concord，planner-reviewer 检测到没有 `.concord/project.md`，自动运行 `project-init`：
+- 创建 `.concord/project.md` 技术栈模板
+- 提示确认技术栈（语言版本 / 框架 / 构建工具）
 
-**你要做：** 确认或补充技术栈信息，回车继续。
+**你要做：** 确认或补充技术栈，回车继续。
 
-### 步骤 5：◆ DP1 需求确认
-planner 复述理解的需求 + 边界（"涉及 X，不涉及 Y"）。
+### 步骤 5：◆ DP1 需求确认 [v0.4.0+ 对话优先]
+
+planner **不直接生成文档**，而是在主会话复述理解 + 主动给建议：
+
+```
+planner：
+  我的理解：新增批量压缩子命令，
+  input=输入目录, quality=1-100, output=输出目录, jobs=N。
+  不改变单图处理流程，保持原 EXIF 信息。
+
+  我注意到 quality 默认 75 偏激进，
+  建议默认 85（更平衡）。对吗？
+```
+
 **你要做：** 回复 `对` / `没错` / 或直接说哪里理解错了。
 
-### 步骤 6：看规划方案 + ◆ DP2
-planner 产出 `02_提案.md` / `03_设计.md`（含意图锁）/ `04_任务.md`（含硬约束），都落在项目的 `docs/concord/01规划/` 下。
-**你要做：** 打开 design.md 看方案，确认方向后说 `确认` / `可以`。
+DP1 通过后，triage 自动创建 `<name>.md` 元数据文档（v0.4.0+ 新增）和产品目录 `docs/concord/<seq>-<name>/`。
+
+### 步骤 6：看规划方案 + ◆ DP2 [v0.4.0+ 沟通原则 + 元数据]
+
+planner 产出落到 `docs/concord/0002-batch-compress/01规划/`：
+- `02_提案.md`（为什么做，顶部带 `[TOC]`）
+- `03_设计.md`（顶部带"意图锁"）
+- `04_任务.md`（每个任务带"硬约束"）
+
+同时 `<batch-compress>.md` 元数据文档自动维护：阶段状态、决策记录、Git 记录占位。
+
+**你要做：** 打开 design.md 看方案。agent 会**主动指出风险 + 给替代方案**：
+
+```
+planner：
+  我注意到 jobs=N 在 Windows 上并发受限，
+  建议默认 N=min(8, CPU核心数)，
+  用 std::async + semaphore 限制并发度。采纳吗？
+```
+
+回复 `确认` / `可以`，决策自动写入 `<batch-compress>.md`。
 
 ### 步骤 7：◆ DP3 确认实施
 方案细化后，planner 提示"可以开始实施了"。
 **你要做：** 说 `开始` / `确认`。
 
-### 步骤 8：实施与 ◆ DP4（L/XL 才有）
-implementer 开始改代码。L/XL 级会分批：
-- 每批做完汇报进度
-- **你要做：** 回复 `继续` 走下一批；发现方向偏了说 `停`。
+### 步骤 8：实施与 ◆ DP4（L/XL 才有）[v0.4.0+ commit 检查点]
+
+implementer 开始改代码。L/XL 级分批（每 3-5 个 task 一批），**每批完成后自动弹出 commit 检查点**：
+
+```
+本批改动（第 1 批）：
+  M src/cli/args.cpp
+  M tests/test_args.cpp
+  A src/cli/args.h
+Untracked: build/ (建议加入 .gitignore)
+拟定 commit message:
+  Requirement-550e8400-e29b-41d4-a716-446655440000/0002/batch-compress: 参数解析
+是否接受？(y/n)
+```
+
+**你要做：**
+- 回复 `y` → implementer 执行 commit
+- 回复 `n` → 修改 message 或跳过本批
+- 回复 `e` → 编辑 message 后再决定
+
+**commit 后自动回填：** `<batch-compress>.md` 的"Git 记录"章节追加：
+```
+- abc1234 (2026-07-20) 参数解析
+  - src/cli/args.cpp, src/cli/args.h, tests/test_args.cpp
+```
+
+> **v0.4.0 之前行为**：implementer 不主动提交，每批只汇报进度让你手动处理。
 
 ### 步骤 9：代码审查
-实施完，code-reviewer 自动介入（或在 M/S 级由主流程触发）。它会出审查报告：
-- 有 **blocker**（必须改）：打回 implementer 修复后重审
-- 只有建议（suggestion）：你可忽略
+实施完，code-reviewer 介入：
+- 有 **blocker**：打回 implementer 修复后重审
+- 只有 **suggestion**：可忽略
+
+审查结果自动追加到 `<batch-compress>.md` 的"代码审查"章节。
 
 **你要做：** 看审查报告，决定接受建议或让 AI 改。
 
-### 步骤 10：阶段总结
+### 步骤 10：阶段总结 [v0.4.0+ 元数据同步]
 随时（推荐每个需求做完）输入：
 ```
 /concord-summary
 ```
-summarizer 读上一份总结，只追加本次新增，输出到 `docs/concord/04总结/` 下（文件以 `00_` 前缀 + 日期命名，便于排序）。
+summarizer 行为：
+- 读上一份总结，只追加本次新增
+- 输出到 `docs/concord/0002-batch-compress/04总结/`
+- **同步更新** `<batch-compress>.md` 的状态：
+  - frontmatter `status: planning → done`
+  - `phase: 实施中 → 已完成`
+- 更新 master 索引 `_requirements.md`
 
-### 步骤 11：归档（可选）
-Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需外部 OpenSpec。
+### 步骤 11：最终 commit 检查点 [v0.4.0+ 新增]
+
+实施 + 审查 + 总结全部完成后，**主流程还会做一次最终 commit 检查点**：
+- 列出所有 untracked 文件
+- 列出所有未提交改动
+- `.gitignore` 候选
+- 拟定汇总 commit message（如 `Requirement-.../0002/batch-compress: 阶段总结`）
+
+**你要做：** 回复 `y` 执行，或 `n` 跳过。
+
+> 与步骤 8 的区别：步骤 8 是每个实施批次的 commit 检查点，步骤 11 是最终汇总的 commit 检查点。
+
+### 步骤 12：归档（可选）[v0.4.0+ 路径变更]
+
+归档路径在 v0.4.0+ 变更为：
+```
+.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/
+```
+
+例如 0002 需求归档到：
+```
+.concord/archive/550e8400-e29b-41d4-a716-446655440000/0002-batch-compress/04总结/2026-07-20-1830/
+```
+
+**自动同步：** `<batch-compress>.md` 也复制到归档目录，确保归档后可追溯。
 
 ---
 
@@ -287,7 +500,10 @@ Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需�
 | `/concord-list [active\|archived\|<guid>\|focus <guid>\|new]` | 列出/管理所有需求（活跃 + 已归档） | 多需求并存时查看/切换 focus |
 | `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
-| `/concord-link <项目名或路径>` | 注册外部项目引用（按名搜索或绝对路径，确认后写入 .concord/linked-projects.md） | 想让本项目 AI 参考另一个项目源码时 |
+| `/concord-link scan` | **v0.4.0+** 自动扫描同级目录的 git 项目，写入 `docs/concord/linked-projects.md`（项目级，团队共享） | 首次接入项目、团队共享外部引用时 |
+| `/concord-link <项目名或路径>` | 按名搜索（workspace_root 下）或注册绝对路径，写入 `.concord/linked-projects.md`（个人级，覆盖项目级） | 想让本项目 AI 参考另一个项目源码时 |
+| `/concord-link list` | 列出所有 linked 项目（项目级 + 个人级 + 健康检查） | 查看已注册外部引用 |
+| `/concord-link remove <name>` | 移除某个 linked 项目（项目级或 `--personal`） | 清理过期引用 |
 | `/concord-model apply` | 把当前 cc switch provider 的模型映射物化进部署态 agent（解决 CC GUI 下 subagent 别名不生效） | codemoss/CC GUI 环境、切了 provider 后 |
 | `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concord/archive/<guid>/<seq>-<name>/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
 | `/concord-resolve [apply\|status\|fix <guid>]` | 自动解决需求 seq 冲突（基于 guid 判定真实身份，仅 rename seq 文件夹） | 多人协作 merge 后、跨项目复制需求后清理 |
@@ -404,7 +620,7 @@ concord/
 │   ├── concord.md               # /concord 启动工作流
 │   ├── concord-summary.md       # /concord-summary 增量总结
 │   ├── concord-review.md        # /concord-review 代码审查
-│   ├── concord-link.md          # /concord-link 注册外部项目引用
+│   ├── concord-link.md          # /concord-link 双层架构（scan / 按名 / 绝对路径 / list / remove）
 │   ├── concord-model.md         # /concord-model 模型映射物化（CC GUI 下必用）
 │   ├── concord-rollback.md      # /concord-rollback 跨阶段回退（归档旧文档 + 改 state）
 │   ├── concord-list.md          # /concord-list 列出/管理所有需求（多需求并存）
