@@ -72,7 +72,8 @@
 ```
 docs/concord/
 ├── _requirements.md                 ← master 索引
-├── linked-projects.md               ← 项目级 linked（只写名字）
+├── linked-projects.md               ← 项目级 linked（只写名字，MD，团队共享）
+├── linked-projects.json             ← 个人级 linked（JSON dict，绝对路径，不进版本库）
 ├── 0000-水印功能/                   ← 第一个需求
 │   ├── 水印功能.md                  ← 【新】元数据文档（单一可信源）
 │   ├── 00需求/
@@ -417,20 +418,25 @@ Phase: 实施中
 
 ## 7. linked-projects 自动扫描
 
-### 7.1 零配置自动检测
+### 7.1 双层配置（v0.4.0+）
 
-**核心思路**：linked 文件只写项目名，路径自动检测。
+**核心思路**：linked 文件只写项目名，路径自动检测；个人级配置走 JSON。
 
 **配置文件位置**：
-- **项目级**：`docs/concord/linked-projects.md`（只写名字，进版本库）
-- **个人级**：`.concord/linked-projects.md`（可选，绝对路径，不进版本库）
+- **项目级**：`docs/concord/linked-projects.md`（只写名字 + 用途，进版本库，团队共享）
+- **个人级**：`.concord/linked-projects.json`（JSON dict，key=项目名，绝对路径，不进版本库）
+- **workspace_root**：`.concord/state.md` frontmatter（个人全局配置，首次 scan 写入）
 
-**linked-projects.md 格式**：
+**优先级**：个人级（JSON） > 项目级（MD） > 警告未找到
+
+**项目级 MD 格式**：
 
 ```markdown
 # 外部项目引用
 
 > [TOC]
+> 自动维护——由 /concord-link 写入
+> 路径解析：workspace_root + 项目名（来自 .concord/state.md frontmatter）
 
 ## 项目清单（团队共享）
 
@@ -442,9 +448,32 @@ Phase: 实施中
 ## 备注
 
 - 项目名是相对于 workspace_root 的目录名
-- workspace_root 由 `/concord-link scan` 自动检测
+- workspace_root 优先读 state.md frontmatter，没有才自动检测
 - 跨平台用 `/` 分隔，Concord 内部转换
 ```
+
+**个人级 JSON 格式**（dict，key=项目名）：
+
+```json
+{
+  "shared-lib": {
+    "path": "C:/Users/im_xlq/projects/shared-lib",
+    "type": "源码参考",
+    "description": "共享代码库",
+    "keywords": ["string", "log", "file"]
+  },
+  "my-temp": {
+    "path": "C:/Users/me/sandbox/temp",
+    "type": "源码参考",
+    "description": "临时调试",
+    "keywords": ["debug"]
+  }
+}
+```
+
+**为什么个人级用 JSON**：dict 形式（key=项目名）天然去重，机器读/写/合并都方便。
+
+**为什么 workspace_root 在 state.md**：个人配置统一集中，避免 `.concord/` 下文件碎片化。
 
 ### 7.2 workspace_root 自动检测算法
 
@@ -468,30 +497,41 @@ def detect_workspace_root(current_dir):
 
 | 场景 | 行为 |
 |---|---|
-| 找不到 workspace_root（< 2 个 git 项目） | **提示用户添加路径**，让用户自己添加 |
+| 找不到 workspace_root（< 2 个 git 项目） | **三个兜底**：移到多项目 workspace / `/concord-link <绝对路径>` / **手动编辑 state.md frontmatter 写 workspace_root** |
 | 项目名在扫描范围找不到 | 警告"未找到，可能未 clone"，不报错 |
 | 多个候选 workspace | 取最近的（最小深度） |
 
-**用户添加路径**：可以放 `.concord/linked-projects.md`（绝对路径覆盖），下次启动优先用。
+**手动配置 workspace_root**（适合固定 workspace 的用户）：
 
-### 7.4 `/concord-link scan` 命令
+```markdown
+---
+workspace_root: C:/Users/im_xlq/projects
+focus_requirement: ...
+requirements: [...]
+---
+```
+
+### 7.4 `/concord-link` 命令（v0.4.0+ 默认 scan）
 
 ```text
-/concord-link scan
+/concord-link
 
-扫描当前项目父目录...
+workspace_root: C:/Users/im_xlq/projects（首次从 state.md frontmatter 读取，未找到则自动检测）
 
-发现 7 个 git 项目：
-  [ ] project-a
-  [ ] project-b
-  [ ] shared-lib
-  [✓] tools/codegen
+扫描找到 7 个 git 项目：
+  [✓] project-a        C:/Users/im_xlq/projects/project-a
+  [ ] project-b        C:/Users/im_xlq/projects/project-b
+  [✓] shared-lib       C:/Users/im_xlq/projects/shared-lib
+  [ ] tools/codegen    C:/Users/im_xlq/projects/tools/codegen
   ...
 
 选择要加入 linked-projects 的项目（多选）：
 > shared-lib, project-b
 
-✓ 已更新 docs/concord/linked-projects.md
+✓ workspace_root: C:/Users/im_xlq/projects
+✓ state.md frontmatter 已更新（首次写入 workspace_root）
+✓ docs/concord/linked-projects.md 已更新（新增 2 个项目）
+✓ .concord/linked-projects.json 已更新（新增 2 个项目 + 路径）
 ```
 
 ---
@@ -556,9 +596,9 @@ def detect_workspace_root(current_dir):
 项目根/
 ├── README.md                            ← 项目 README（带 TOC + 文档索引）
 ├── .concord/                            ← 【隐藏】运行时配置（不进版本库）
-│   ├── state.md                         ← 路由状态（精简：focus + requirements 最小索引）
+│   ├── state.md                         ← 路由状态（精简：focus + requirements + frontmatter workspace_root）
 │   ├── archive/                         ← 归档目录
-│   └── linked-projects.md               ← 【可选】个人覆盖（绝对路径，不进版本库）
+│   └── linked-projects.json             ← 【个人级】linked（JSON dict，绝对路径）
 └── docs/
     └── concord/                         ← 项目文档（进版本库）
         ├── _requirements.md             ← master 需求索引
@@ -613,12 +653,12 @@ def detect_workspace_root(current_dir):
 ### 阶段 3：linked-projects 自动扫描（1 个文件）
 
 **修改**：
-- `commands/concord-link.md` —— 加 `/concord-link scan` 命令
+- `commands/concord-link.md` —— `/concord-link` 默认 scan（去掉单独 scan 子命令）
 
 **新增逻辑**：
-- workspace_root 自动检测算法
-- 失败时提示用户添加路径
-- 个人级 `.concord/linked-projects.md` 优先级
+- workspace_root 自动检测算法 + 优先读 state.md frontmatter
+- 失败时三个兜底（移 workspace / 绝对路径 / 手动编辑 state.md）
+- 个人级 `.concord/linked-projects.json`（dict 形式）+ 项目级 `.concord/linked-projects.md` 双层
 
 **commit message 候选**：
 - A：`feat: linked-projects 自动扫描 + workspace 自动检测`
@@ -717,7 +757,7 @@ def detect_workspace_root(current_dir):
 
 **trade-off**：
 - 项目必须集中在同一父目录下
-- 分散项目需要手动添加 `.concord/linked-projects.md` 覆盖
+- 分散项目需要手动编辑 `.concord/state.md` frontmatter 写 `workspace_root`，或用 `/concord-link <绝对路径>` 注册个人级
 
 ---
 
@@ -787,7 +827,8 @@ def detect_workspace_root(current_dir):
 
 **运行时生成**（不在源码中）：
 - 每个需求文件夹下 `<name>.md`
-- 可选 `.concord/linked-projects.md`（个人覆盖）
+- 可选 `.concord/linked-projects.json`（个人级，dict）+ `docs/concord/linked-projects.md`（项目级，团队共享）
+- 可选 `.concord/state.md` frontmatter `workspace_root` 字段
 
 ---
 

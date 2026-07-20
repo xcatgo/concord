@@ -500,10 +500,10 @@ summarizer 行为：
 | `/concord-list [active\|archived\|<guid>\|focus <guid>\|new]` | 列出/管理所有需求（活跃 + 已归档） | 多需求并存时查看/切换 focus |
 | `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
-| `/concord-link scan` | **v0.4.0+** 自动扫描同级目录的 git 项目，写入 `docs/concord/linked-projects.md`（项目级，团队共享） | 首次接入项目、团队共享外部引用时 |
-| `/concord-link <项目名或路径>` | 按名搜索（workspace_root 下）或注册绝对路径，写入 `.concord/linked-projects.md`（个人级，覆盖项目级） | 想让本项目 AI 参考另一个项目源码时 |
-| `/concord-link list` | 列出所有 linked 项目（项目级 + 个人级 + 健康检查） | 查看已注册外部引用 |
-| `/concord-link remove <name>` | 移除某个 linked 项目（项目级或 `--personal`） | 清理过期引用 |
+| `/concord-link`（无参） | **v0.4.0+** 默认 scan：自动检测 `workspace_root`（≥2 个 git 项目的父目录），勾选后写入项目级 `docs/concord/linked-projects.md` + 个人级 `.concord/linked-projects.json`（dict）+ `.concord/state.md` frontmatter `workspace_root` | 首次接入项目、团队共享外部引用时 |
+| `/concord-link <项目名或路径>` | 按名搜索（workspace_root 下）或注册绝对路径，写入 `.concord/linked-projects.json`（个人级 dict，覆盖项目级） | 想让本项目 AI 参考另一个项目源码时 |
+| `/concord-link list` | 列出所有 linked 项目（项目级 MD + 个人级 JSON + 健康检查） | 查看已注册外部引用 |
+| `/concord-link remove <name>` | 移除某个 linked 项目（默认个人级 JSON，可用 `--project` 移除项目级） | 清理过期引用 |
 | `/concord-model apply` | 把当前 cc switch provider 的模型映射物化进部署态 agent（解决 CC GUI 下 subagent 别名不生效） | codemoss/CC GUI 环境、切了 provider 后 |
 | `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concord/archive/<guid>/<seq>-<name>/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
 | `/concord-resolve [apply\|status\|fix <guid>]` | 自动解决需求 seq 冲突（基于 guid 判定真实身份，仅 rename seq 文件夹） | 多人协作 merge 后、跨项目复制需求后清理 |
@@ -620,7 +620,7 @@ concord/
 │   ├── concord.md               # /concord 启动工作流
 │   ├── concord-summary.md       # /concord-summary 增量总结
 │   ├── concord-review.md        # /concord-review 代码审查
-│   ├── concord-link.md          # /concord-link 双层架构（scan / 按名 / 绝对路径 / list / remove）
+│   ├── concord-link.md          # /concord-link 默认 scan + 双层（项目级 MD + 个人级 JSON）+ state.md workspace_root
 │   ├── concord-model.md         # /concord-model 模型映射物化（CC GUI 下必用）
 │   ├── concord-rollback.md      # /concord-rollback 跨阶段回退（归档旧文档 + 改 state）
 │   ├── concord-list.md          # /concord-list 列出/管理所有需求（多需求并存）

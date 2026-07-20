@@ -75,6 +75,17 @@ pending: 请阅读需求文档并讨论开放问题，确认后说 ok
 | `focus_requirement` | string | 当前 focus 的 **guid**（标准 36 字符 UUID v4，**≠ 文件夹名 ≠ seq**） | /concord 路由 |
 | `focus_phase` | string | 当前 focus 的 phase（**中文**） | /concord 路由 |
 
+### 个人配置段（v0.4.0+ 新增）
+
+| 字段 | 类型 | 含义 | 写入者 |
+|---|---|---|---|
+| `workspace_root` | string（绝对路径） | 工作区根目录（≥2 个 git 项目的父目录），用于解析 `docs/concord/linked-projects.md` 中的项目名 → 路径 | `/concord-link` 默认 scan 时自动检测或用户手动指定 |
+
+**为什么在 state.md**：
+- `.concord/` 下其他文件都是机器消费（state.md 路由、`linked-projects.json` 项目字典）
+- workspace_root 是个人的全局配置，放在 state.md 跟其他路由信息一起最自洽
+- **不要单独再开一个 JSON**——避免文件碎片化
+
 ### 活跃需求列表段
 
 `requirements` 是一个 YAML 列表，每项包含：
