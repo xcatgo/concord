@@ -6,7 +6,11 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
 # 需求分级判定 skill
 
 ## 触发条件
-收到任何开发需求时，主 agent 首先加载本 skill 做分级判定，再决定委派哪个 agent、走哪条流程。
+收到开发需求时，主 agent 可加载本 skill 做分级判定。调用方必须明确传入初始化语义：
+- `new_requirement=true`：用户明确选择“新建需求”，允许初始化一次新需求。
+- `new_requirement=false`：已有需求的补充、讨论、重新分级；只做影响范围判定，**禁止生成 GUID、seq 或新目录**。
+
+> **禁止推断**：不能因为 `tier=未判定`、用户补充了一句话或重新进入对话，就推断成新需求。是否新建只由主路由显式决定。
 
 ## 判定规则
 按以下顺序判断（满足任一即归入对应级别，取最高级别）：
@@ -45,33 +49,33 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
        改完提示用户重启 CC GUI（若当前会话已加载旧 agent）。
    - 若 `~/.codemoss/config.json` 不存在（官方 CLI）→ 跳过，别名经 env 已正常解析。
    - 目的：切 provider 后自动把模型刷对，避免 subagent 仍请求旧模型致 503。
-1. **生成 GUID 与 seq（**新需求**架构）**
-   - **生成 GUID**（真实身份，绝对唯一，工具生成）：
-     - 按优先级探测命令，第一个成功即用：
-       1. `node -e "console.log(crypto.randomUUID())"`（CC GUI 必可用）
-       2. `powershell -NoProfile -Command "[guid]::NewGuid().ToString()"`（Windows 兼容）
-       3. AI 兜底（`ai-<date +%s%N 后 13 位>`，仅极端环境）
-     - 验证输出符合 `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
-   - **分配 seq**（4 位展示序号，**预防式避让重号**）：
-     - 扫 `docs/concord/` 下所有 `NNNN-*` 目录
-     - 取**第一个未使用**的 seq（不是 max+1，是找空位）
-     - 例：现有 `0000`, `0001`, `0003` → 下一个用 `0002`（不是 `0004`）
-   - **提取需求名**（4-8 字短关键字）：
-     - 读用户在**本需求首次输入**的真实需求描述
-     - 用 LLM 提取 4-8 字关键字（如"为图片加个水印功能" → "水印功能"）
-     - fallback：用需求文档标题 / "未命名需求"占位
-     - 让你确认/修改（选项框）
-   - **写 state.md 新条目**：
-     ```yaml
-     - guid: <生成>
-       seq: <分配>
-       name: <提取>
-       tier: <本步骤判定>
-       phase: 需求确认
-       started_at: <当前 ISO 时间>
-       last_updated: <同上>
-     ```
-   - **建需求文件夹**：`docs/concord/<seq>-<name>/`（5 个子目录按需创建）
+1. **新需求初始化门（严格幂等）**
+   - 第一个动作必须读 `.concord/state.md`，检查 `focus_requirement` 和 `requirements[]`。
+   - **已有需求**：若 `focus_requirement` 非空且能在 `requirements[].guid` 找到对应 entry：
+     - 复用该 entry 的 `guid` / `seq` / `name`。
+     - **禁止执行** Node、PowerShell、`date` 等 GUID 生成命令。
+     - **禁止创建**新需求目录或追加新的 requirements entry。
+     - 直接进入第 2 步做需求分级。
+   - **不是显式新建**：若调用方未传 `new_requirement=true`，即使 focus 为空，也不得生成 GUID；返回主路由让用户选择已有需求或“新建需求”。
+   - **只有显式新建且不存在 entry**：`new_requirement=true` 且当前没有对应 entry 时，才执行以下初始化；一个需求只允许执行一次：
+     1. **提取并确认需求名**：从本需求首次输入提取 4-8 字短关键字；fallback 为“未命名需求”；让用户确认/修改。
+     2. **分配 seq**：扫描 `docs/concord/` 下所有 `NNNN-*` 目录，取第一个未使用的 4 位 seq。例如现有 `0000`、`0001`、`0003`，新需求用 `0002`。
+     3. **生成完整 UUID v4**：
+        - 优先：`node -e "console.log(require('crypto').randomUUID())"`。
+        - Windows fallback：`powershell -NoProfile -Command "[guid]::NewGuid().ToString()"`。
+        - 验证必须符合 UUID v4：`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`（不区分大小写）。
+        - 两个命令都不可用时：**停止并向用户报告**，不得由 AI 自造 GUID，也不得用时间戳伪装 UUID。
+     4. **立即持久化**：在执行任何后续分析前，一次性完成：
+        - 向 `requirements[]` 追加唯一 entry（`tier: 未判定`、`phase: 需求确认`）。
+        - 将 `focus_requirement` 设为新 UUID，将 `focus_phase` 设为 `需求确认`。
+        - 创建 `docs/concord/<seq>-<name>/`。
+        - 更新 `docs/concord/_requirements.md`。
+        - **创建需求元数据文档 `docs/concord/<seq>-<name>/<name>.md`**：
+          - 按 `references/requirement-doc-template.md` 模板填充
+          - frontmatter 必填：guid / seq / name / tier=未判定 / phase=需求确认 / created_at / last_updated
+          - 章节：来源 / 当前状态 / 阶段流转历史（首行） / 关联文档 / [Git/决策/待办留空]
+     5. **写后校验**：重新读取 `.concord/state.md`，确认新 UUID 只出现一次。若后续重试，再次命中"已有需求"分支，绝不重复生成。
+   - **时间字段规则**：`started_at` / `last_updated` 优先使用主会话上下文已经提供的当前时间；不得为这两个元数据字段单独执行 Node、PowerShell 或 `date`。若宿主只提供当前日期，则记录日期，不为了补分钟触发 shell 命令。
 2. 读需求描述
 3. 用 Grep/Glob 扫描可能涉及的文件和模块（看 import/依赖关系）
 4. 估算影响范围：文件数、是否跨模块、是否动对外接口

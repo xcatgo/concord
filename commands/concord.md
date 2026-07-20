@@ -7,7 +7,7 @@
 
 # 第 0 步：初始化门（每次调用最先做）
 检查项目根是否存在 `.concord/project.md` 且非空：
-- **不存在/为空** → 加载 `project-init` skill 完成初始化（创建 `.concord/project.md` 技术栈模板 + 建 `docs/concord/_index.md` master 索引 + 建 `.concord/archive/`），并在 `.concord/state.md` 写入初始状态：`focus_requirement=""`、`focus_phase=初始化`、`requirements=[]`。然后继续第 1 步。
+- **不存在/为空** → 加载 `project-init` skill 完成初始化（创建 `.concord/project.md` 技术栈模板 + 建 `docs/concord/_requirements.md` master 索引 + 建 `.concord/archive/`），并在 `.concord/state.md` 写入初始状态：`focus_requirement=""`、`focus_phase=初始化`、`requirements=[]`。然后继续第 1 步。
 - **已存在** → 跳过。
 
 > 这保证**任意第一次沟通（无论需求评估还是别的）都会先初始化**，不会拖到实施阶段才初始化。
@@ -22,13 +22,18 @@
 
 详细的状态枚举、schema、转移表见 `references/workflow-guide.md` 和 `references/state-schema.md`。
 
-# 第 1.5 步：焦点判定（**新增**）
-- 读 `state.focus_requirement`（guid）
+# 第 1.5 步：焦点判定（**新需求显式门控**）
+- 读 `state.focus_requirement`（guid）。
 - **若空** → 扫 `state.requirements[].guid`：
-  - 有 ≥1 个活跃需求 → 用 `AskUserQuestion` 让你选一个作为 focus（也提供"新建需求"选项）
-  - 无活跃需求 → 走"新建需求"流程（调用 triage）
-- **若已设** → 走默认 focus
-- 也支持 `/concord <guid>` 切换 focus（直接定位到指定需求）
+  - 有 ≥1 个活跃需求 → 用 `AskUserQuestion` 让用户选择一个作为 focus（也提供“新建需求”选项）。
+    - 选择已有需求 → 设置 focus；后续调用 triage 时必须传 `new_requirement=false`。
+    - 选择“新建需求” → 调用 triage 时显式传 `new_requirement=true`。
+  - 无活跃需求 → 进入“新建需求”流程，调用 triage 时显式传 `new_requirement=true`。
+- **若已设且能在 requirements[] 命中** → 走默认 focus；后续调用 triage 一律传 `new_requirement=false`，复用原 GUID。
+- **若已设但 requirements[] 找不到该 guid** → 视为状态损坏，先让用户选择已有需求或新建；不得直接生成 GUID 修补。
+- 也支持 `/concord <guid>` 切换 focus（直接定位到指定需求）。
+
+> **核心约束**：`tier=未判定` 不等于“新需求”。是否生成 UUID，只看本步骤是否显式进入“新建需求”分支。
 
 # 第 2 步：判定用户输入类别
 按 `references/confirm-words.md` 词表把你的输入归类为：
@@ -63,8 +68,11 @@
 **默认对话模式**（v0.4.0+）：
 
 ### 步骤 1：判定与初始化
-- 若 `tier=未判定`：先加载 `triage` skill 判定 S/M/L/XL，写回 `state.requirements[].tier`
-- triage 阶段会**生成 guid + 分配 seq + 提取 name + 建需求文件夹 + 写 state.md 新条目**（详见 `skills/triage/SKILL.md`）
+- 先按第 1.5 步判断是否为显式新需求：
+  - **新需求**：调用 `triage(new_requirement=true)`；triage 只在找不到既有 entry 时生成一次完整 UUID v4、分配 seq、提取 name、建目录并立即写入 state。
+  - **已有需求**：调用 `triage(new_requirement=false)`；若 `tier=未判定`，只判定 S/M/L/XL 并写回当前 entry，**禁止生成 UUID、seq 或新目录**。
+- 每次调用 triage 前都先按 `focus_requirement` 查 `requirements[]`；命中已有 entry 就必须复用原 `guid`。
+- 不得因为用户补充需求、重新进入对话或 `tier=未判定` 而重复初始化。
 
 ### 步骤 2：主会话与用户对话（v0.4.0+ 新增）
 - **你不直接委派 agent**——先跟用户讨论需求：
@@ -140,11 +148,71 @@
 - **多需求时**：其他活跃需求 entry 不动，只改 focus 那一个
 - **不记录对话过程**——`state.md` 不存对话历史
 
+**同时同步更新需求元数据文档** `docs/concord/<seq>-<name>/<name>.md`：
+- `当前状态` 章节：更新 phase / last_updated
+- `阶段流转历史` 表：追加新行（时间 + 阶段 + 动作）
+- `关联文档` 章节：如有新文档，补链接
+- 模板：`references/requirement-doc-template.md`
+
+> **state.md 与 `<name>.md` 的职责划分**：
+> - state.md = 全局路由（focus + 最小索引）→ 极简、变化频次低
+> - `<name>.md` = 该需求完整状态（阶段历史、Git 记录、决策）→ 单一可信源
+> 两者必须**同步更新**，避免双源数据不一致。
+
+# 第 4.5 步：提交检查点（**v0.4.0+ 新增**）
+在以下时机**温和提示**用户提交（不强制、不擅自 commit）：
+- 审查通过、进入 `已完成` 阶段
+- L/XL 实施批次完成
+- 用户主动说"提交"/"保存进度"
+
+**提示内容**（用 AskUserQuestion 选项框）：
+```
+📦 提交检查点
+
+当前需求：<seq>-<name>（guid <guid>）
+当前阶段：审查通过 / 实施批次完成
+本批修改文件（git status --short）：
+  M src/...
+  A docs/concord/<seq>-<name>/...
+未跟踪文件：...
+
+建议检查是否加入 .gitignore（仅建议，不自动改）：
+  ⚠️ <路径> （原因：疑似日志/构建产物/密钥）
+
+拟定 commit 信息：
+  feat(<seq>): <name> 阶段进展
+
+请选择：
+  [1] 确认提交（用上面信息）
+  [2] 我自己提交
+  [3] 暂不提交，继续下一阶段
+```
+
+**用户确认提交后**：
+1. 自动执行 `git add` + `git commit`（**仅当用户明确选 [1]**）
+2. commit message 末尾追加：
+   ```
+   Requirement-GUID: <uuid>
+   Requirement-Seq: <seq>
+   Requirement-Name: <name>
+   ```
+3. **回写**到元数据文档 `<name>.md` 的「Git 提交记录」表（追加新行：时间、commit hash、阶段、信息）
+4. 报告：已 commit `<hash>`
+
+**用户选 [2] 或 [3]**：
+- 不自动 commit
+- 但**仍**记录到 `<name>.md` 的 Git 章节（标记 `pending` 状态，等用户手动 commit 后下次会话自动回填）
+- 提示用户：本批 Git 记录已暂存到 `<name>.md`，下次 `/concord` 会自动扫描 `git log` 回填 hash
+
+**自动回填机制**：
+- 每次 `/concord` 启动时，扫 `git log` 中带 `Requirement-GUID:` 的 commit
+- 跟 `<name>.md` 的 Git 章节匹配，**补齐 hash 字段**（即使用户当时自己 commit 的，hash 也能自动写入）
+
 # 第 5 步：停下，把控制权交还你
 **永远不要一口气跑完所有阶段。** 每次 `/concord` 调用只推进到下一个「需要你介入」的节点就停下，明确告诉你：
 - 当前处于哪个 `focus_phase`（**子状态：对话中 / 已写文档**）
 - 涉及哪个需求（guid + name）
-- 已生成/更新了哪些文档（路径）
+- 已生成/更新了哪些文档（路径，含 `<name>.md` 元数据文档）
 - 你现在该做什么（继续讨论 / 说"写"落档 / 回复 ok 等）
 - 其他活跃需求（多需求并存时）
 

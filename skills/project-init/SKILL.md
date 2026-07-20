@@ -74,26 +74,29 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
 - 完成初始化后，把 `project.md` 的要点摘要（已探测出的语言、框架、构建命令）返回给用户，请用户核对。
 
 ### 5. 创建文档目录（按需求级架构）
-- 建 master 索引（`docs/concord/_index.md`，表头，无数据行）：
+- 建 master 索引（`docs/concord/_requirements.md`，表头，无数据行；v0.4.0+ 改名，旧名 `_index.md` 弃用）：
   ```
   docs/concord/
-  └── _index.md
+  └── _requirements.md
   ```
 - **不预先建 5 个子目录**——需求文件夹按需在 triage 时建（`docs/concord/<seq>-<name>/00需求/...` 等）
 - 同时创建 `.concord/archive/` 目录，用于存放已完成的变更归档快照
-- **架构说明**：Concord 自 v0.4.0 起支持**多需求并存**——每个需求独立目录、独立状态机、独立 GUID。详见 `docs/requirement-architecture.md`。
+- **架构说明**：Concord 自 v0.4.0 起支持**多需求并存**——每个需求独立目录、独立状态机、独立 GUID。详见 `docs/lifecycle-architecture.md`。
 
 ### 6. 配置项目级权限放行（关键）
-- **目的**：让 Concord 在 `.concord/` 下读写 `state.md` / `project.md` / `linked-projects.md` 时**不再每次弹确认**。权限跟项目走、与 cc switch provider / 模型无关。
-- **操作**：确保项目根 `.claude/settings.json`（项目级，注意不是用户级 `~/.claude/settings.json`）的 `permissions.allow` 含以下三条：
+- **目的**：让 Concord 在 `.concord/` 下读写 `state.md` / `project.md` / `linked-projects.md`，以及在 `docs/concord/` 下读写需求文件夹（含 `<name>.md` 元数据文档）时**不再每次弹确认**。权限跟项目走、与 cc switch provider / 模型无关。
+- **操作**：确保项目根 `.claude/settings.json`（项目级，注意不是用户级 `~/.claude/settings.json`）的 `permissions.allow` 含以下五条：
   ```
   "Read(/.concord/**)",
   "Edit(/.concord/**)",
-  "Write(/.concord/**)"
+  "Write(/.concord/**)",
+  "Read(/docs/concord/**)",
+  "Edit(/docs/concord/**)",
+  "Write(/docs/concord/**)"
   ```
   - 项目根 `.claude/settings.json` 不存在 → 创建并写入上述 `permissions` 块。
   - 已存在 → 仅追加缺失条目，**不要覆盖**用户已有其他配置（在 `permissions.allow` 数组合并、去重）。
-- **写法必须正确**：`/.concord/**`（前导 `/` = 项目根相对）；不要写 `.concord/**`（缺 `/` 不匹配，这正是此前 state.md 改不动的根因），也不要 `**/.concord/**`（过度宽泛）。
+- **写法必须正确**：`/.concord/**` 和 `/docs/concord/**`（前导 `/` = 项目根相对）；不要写 `.concord/**`（缺 `/` 不匹配，这正是此前 state.md 改不动的根因），也不要 `**/.concord/**`（过度宽泛）。
 - **为何放项目级**：codemoss 切 provider 时会重写用户级 `~/.claude/settings.json`，但**不碰项目级**；权限落在本项目级配置才稳，切任何 provider 都不丢。
 
 ### 7. 完成提示

@@ -1,8 +1,8 @@
-回退当前 Concord 工作流到指定阶段，并把中间产物**移动归档**到 `.concord/archive/<stagedir>/<时间戳>/`，改 `.concord/state.md` 的 phase。涉及代码改动**不自动 git 操作**，只提示用户。
+回退当前 Concord 工作流到指定阶段，并把中间产物**移动归档**到 `.concord/archive/<stagedir>/<时间戳>/`，改 `.concord/state.md` 的 phase。同时同步更新需求元数据文档 `docs/concord/<seq>-<name>/<name>.md` 的阶段流转历史。涉及代码改动**不自动 git 操作**，只提示用户。
 
 用法：
   /concord-rollback                          交互式：问目标阶段 → 归档范围 → git 提示
-  /concord-rollback to <phase>              直接回退到指定 phase（REQUIREMENT / PLAN_REVIEW / PLAN_APPROVED / IMPLEMENTING / IMPLEMENTED）
+  /concord-rollback to <phase>              直接回退到指定 phase（中文：需求确认/方案评审/方案已定/实施中/已实施/审查中）
   /concord-rollback to <phase> --archive    归档中间目录（默认行为）
   /concord-rollback to <phase> --delete     删除中间目录（不推荐，会丢历史）
   /concord-rollback status                  显示当前 phase、可回退到的目标、可归档的目录
@@ -57,7 +57,7 @@
            2026-07-20_1430/
              ...
    ```
-   - **第 1 层** `<guid>`：需求真实身份（8 字符 hash）—— 保证不同需求互不污染
+   - **第 1 层** `<guid>`：需求真实身份（标准 36 字符 UUID v4）—— 保证不同需求互不污染
    - **第 2 层** `<seq>-<name>`：展示用——还原时知道是哪个需求
    - **第 3 层** 阶段子目录
    - **第 4 层** 时间戳
@@ -123,7 +123,12 @@
    - 若 `--delete`：
      - 用 `rm` 删除范围内所有文件。
      - 追加 `.concord/archive/_rollback-log.md`（含 guid/seq/name）。
-   - 更新 `.concord/state.md`：focus 需求的 `phase` 改目标、`pending` 改目标阶段默认的待办、`log` 追加。
+   - **更新 `.concord/state.md`**：focus 需求的 `phase` 改目标、`pending` 改目标阶段默认的待办、`log` 追加。
+   - **同步更新 `<name>.md` 元数据文档**：
+     - `当前状态.阶段` → 改为目标阶段
+     - `当前状态.last_updated` → 当前时间
+     - `阶段流转历史` 表 → 追加新行（时间、阶段=回退后阶段、动作="rollback from X to Y"、备注=用户原因摘录）
+     - `关联文档` → 如果有归档路径，可加注（可选）
 
 5. 完成反馈
    - 报告：已归档到 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/`（路径列表），或已删除（文件列表）。

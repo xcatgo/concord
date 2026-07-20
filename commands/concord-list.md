@@ -10,9 +10,13 @@
 
 # 你是主 agent，请逐步执行
 
-## 1. 读 state.md
-- 读 `.concord/state.md` 的 `requirements[]` 和 `_index.md`（master 索引）
-- 合并两边数据（state 是源，index 是视图）
+## 1. 读 state.md 和元数据文档
+- 读 `.concord/state.md` 的 `requirements[]` 和 `_requirements.md`（master 索引）
+- **v0.4.0+**：合并两边数据（state 是路由源，`<name>.md` 元数据文档是详细可信源）
+- 合并逻辑：
+  - state 给出快速索引（guid / seq / name / phase / last_updated）
+  - 元数据文档给出完整信息（阶段流转历史、Git 记录、决策记录）
+  - 健康检查时若两者不一致（如 state 还在"方案评审"但元数据文档已经"已完成"），标红提示
 
 ## 2. 解析参数
 - 无参 → 默认 `active`（列活跃需求）
@@ -29,26 +33,27 @@
 📋 需求列表（活跃 N 个，已归档 M 个）
 
 活跃：
-  [seq 0000] guid=a3f7e2c1  name=水印功能      tier=M  phase=方案评审  最后更新 2026-07-22 10:15  🔄
-  [seq 0001] guid=b9c4d5e2  name=版本号参数    tier=S  phase=需求确认  最后更新 2026-07-22 09:00  📝 ← FOCUS
-  [seq 0002] guid=c5e8f3a9  name=接口重构      tier=XL phase=实施中    最后更新 2026-07-22 14:30  🔄
+  [seq 0000] guid=550e8400-e29b-41d4-a716-446655440000  name=水印功能      tier=M  phase=方案评审  最后更新 2026-07-22 10:15  🔄
+  [seq 0001] guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a  name=版本号参数    tier=S  phase=需求确认  最后更新 2026-07-22 09:00  📝 ← FOCUS
+  [seq 0002] guid=9f1c2b3a-4d5e-4f60-8a7b-1c2d3e4f5a6b  name=接口重构      tier=XL phase=实施中    最后更新 2026-07-22 14:30  🔄
 
 已归档：
-  [seq 0003] guid=d2a4b6c8  name=初版架构      tier=L  phase=已归档    完成 2026-07-18 18:00     📦
+  [seq 0003] guid=c2a1b0f9-8e7d-4c6b-a5f4-3210fedcba98  name=初版架构      tier=L  phase=已归档    完成 2026-07-18 18:00     📦
 ```
 
 **FOCUS 标记**：当前 focus 的需求后面加 `← FOCUS`。
 
 ## 4. 查看详情（`<guid>`）
-对指定 guid 输出：
+对指定 guid 输出（v0.4.0+ 同时读 `<name>.md` 元数据文档）：
 
 ```
-需求详情：a3f7e2c1
+需求详情：550e8400-e29b-41d4-a716-446655440000
   名称：水印功能
   序号：0000
   tier：M
   阶段：方案评审
   文件夹：docs/concord/0000-水印功能/
+  元数据文档：docs/concord/0000-水印功能/水印功能.md
   文档清单：
     00需求/00_需求确认.md  (frontmatter 完整)
     01规划/00_方案评审.md
@@ -56,14 +61,20 @@
     01规划/04_任务.md
   started_at：2026-07-20 14:30
   last_updated：2026-07-22 10:15
-  状态：DONE 不一致 ❌（index 标"已完成"但 state 还在"方案评审"）
+  状态：DONE 不一致 ❌（元数据文档标"已完成"但 state 还在"方案评审"）
 
-  最近 log：
-    2026-07-20 14:30 需求确认
+  阶段流转历史（来自 <name>.md）：
+    2026-07-20 14:30 初始化
+    2026-07-20 14:35 需求确认
     2026-07-22 10:15 进入方案评审
+
+  Git 提交记录（来自 <name>.md）：
+    2026-07-20 17:00 def5678 实施中 feat: 完成水印主体
+
+  关联文档链接：见 <name>.md "关联文档" 章节
 ```
 
-**健康检查**：自动检测 state.md / index.md / 文件夹是否一致，不一致时标红提示。
+**健康检查**：自动检测 state.md / `_requirements.md` / `<name>.md` 元数据文档是否一致，不一致时标红提示。
 
 ## 5. 切换 focus（`focus <guid>`）
 - 校验 guid 在 requirements[] 里
@@ -71,8 +82,10 @@
 - 报告：新 focus = `<name>` (seq `<seq>`), phase = `<phase>`
 
 ## 6. 新建需求（`new`）
-- 调 `triage` skill 走完整判定 + 生成 guid + 分配 seq + 提取 name + 建文件夹
-- 报告：新需求 `<name>` (guid `<guid>`, seq `<seq>`)，已自动设为 focus
+- 这是允许生成 UUID 的显式入口：调用 `triage(new_requirement=true)`。
+- triage 必须先读 state 并执行幂等检查：若目标需求 entry 已存在则复用；只有不存在时才生成一次完整 UUID v4、分配 seq、提取 name、建文件夹并立即写入 state。
+- 报告：新需求 `<name>` (guid `<guid>`, seq `<seq>`)，已自动设为 focus。
+- 除本入口和 `/concord` 明确选择“新建需求”外，其他任何 triage 调用都必须使用 `new_requirement=false`。
 
 # 注意事项
 - 列表展示的"最后更新"从 state.md `last_updated` 读（不是文件系统 mtime——文件系统时间不准）
