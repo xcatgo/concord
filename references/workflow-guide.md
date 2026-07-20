@@ -116,6 +116,65 @@ log:
 - **用户可在「开始实施」时选择「不写单元测试」整体跳过**；一旦跳过，实施阶段不做任何自动化测试，仅保留你的手动测试门控。
 - L/XL 单测报告：`docs/concord/02实施/01_单元测试报告.md`。
 
+## 回退指南
+
+回退是**显式跨阶段**动作，与状态机里的"修改类反馈"（同阶段或上一阶段优化）不同。当你在某阶段意识到方案/实施/代码有根本性错误，需要"撤销过去、重新规划"时，触发回退。
+
+### 入口
+- **显式命令**：`/concord-rollback` 或 `/concord-rollback to <phase>` 或 `/concord-rollback to <phase> --delete`
+- **自然语言**：在 `/concord` 里说"回退"/"回到规划"/"撤销实施"/"undo"等，识别后转交 `/concord-rollback`
+
+### 回退的三件事
+1. **状态回退**：`state.phase` 改回目标 phase，`pending` 改回目标阶段默认待办，`log` 追加一行
+2. **文档归档**：当前 phase 与目标 phase 之间的目录按规则**移动到 `.concord/archive/<stagedir>/<时间戳>/`**（默认行为，详见 `commands/concord-rollback.md`）
+3. **git 提示**：涉及代码改动时给指引，**不自动 git 操作**
+
+### 归档语义（默认 vs 备选）
+| 语义 | 操作 | 历史 | 何时用 |
+|---|---|---|---|
+| **移动归档**（默认） | 旧文件 mv 到 `.concord/archive/<dir>/<时间戳>/`，加 `_archived_<时间戳>` 后缀 | ✅ 完整保留 | 几乎所有场景（推荐） |
+| 删除 + 日志 | `rm` 文件，往 `.concord/archive/_rollback-log.md` 追加一行 | ⚠️ 仅文字痕迹 | 用户明确指定 `--delete`，且确认不再需要历史 |
+
+> `.concord/archive/` 本来就 `.gitignore` 不推远程，占空间只占本地。
+
+### 归档范围（按当前 phase → 目标 phase 决定）
+| 当前 → 目标 | 归档 | 保留 |
+|---|---|---|
+| PLAN_REVIEW → REQUIREMENT | `01规划/` | `00需求/` |
+| PLAN_APPROVED → REQUIREMENT | `01规划/` | `00需求/` |
+| PLAN_APPROVED → PLAN_REVIEW | `01规划/` | `00需求/` |
+| IMPLEMENTING → PLAN_REVIEW | `02实施/` | `00需求/`、`01规划/` |
+| IMPLEMENTING → REQUIREMENT | `01规划/`、`02实施/` | `00需求/` |
+| IMPLEMENTED → PLAN_REVIEW | `02实施/` | `00需求/`、`01规划/` |
+| IMPLEMENTED → IMPLEMENTING | `02实施/` 的批次/单测报告 | `00需求/`、`01规划/` |
+| REVIEWING/DONE → 任一 | 倒推 | 视情况 |
+
+**`04总结/` 永不归档**（历史总结本身有价值）。
+
+### git 操作指引（涉及代码改动时给用户，不自动跑）
+| 场景 | 命令 |
+|---|---|
+| 工作目录有未提交改动，想保留但回到上一次 commit | `git stash -u`（含 untracked） |
+| 实施已 commit 但有 bug 想全部推翻 | `git reset --hard HEAD~N`（N = 实施涉及的 commit 数） |
+| 多人协作分支，回退要保留历史 | `git revert <commit-hash>` |
+| 几个文件改坏了想还原 | `git checkout -- <file>`（未 add） / `git restore --staged <file>` + `git checkout -- <file>`（已 add） |
+| 想看实施前仓库长什么样 | `git show HEAD~N:<path>`（临时看，不改） |
+
+### 不动的字段
+- `tier`（规模等级不回退）
+- `change`（变更名不变，新方案在同变更名下重做）
+- `unit_tests`（用户曾选过"不写单测"的状态保留）
+- `00需求/`（基础事实，由用户决定要不要在 planner 引导下重写）
+
+### 回退触发时机建议
+- **审核/审查阶段发现方案错误** → 走"修改类"即可（不必回退）
+- **实施到一半发现方案逻辑欠缺** → 回退到 PLAN_REVIEW 或 REQUIREMENT
+- **实施完成测试发现问题** → 优先走"修改类"让 implementer 修，不要直接回退整个实施（除非方案本身错）
+- **审查后想重做实施** → 可回退到 PLAN_APPROVED 或 IMPLEMENTING
+
+### 完整规范
+详见 `commands/concord-rollback.md`。
+
 ## 常见问题
 **项目第一次用怎么办？**
 `/concord` 第 0 步初始化门会自动 `project-init`，无需手动。

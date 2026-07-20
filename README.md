@@ -277,6 +277,7 @@ Concord 自管归档：变更完成后快照存入 `.concord/archive/`，无需�
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
 | `/concord-link <项目名或路径>` | 注册外部项目引用（按名搜索或绝对路径，确认后写入 .concord/linked-projects.md） | 想让本项目 AI 参考另一个项目源码时 |
 | `/concord-model apply` | 把当前 cc switch provider 的模型映射物化进部署态 agent（解决 CC GUI 下 subagent 别名不生效） | codemoss/CC GUI 环境、切了 provider 后 |
+| `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concond/archive/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
 
 > 命令名带 `concord-` 前缀，避免与 Claude Code 内置命令（如 `/review` 审 PR）冲突。
 
@@ -391,7 +392,8 @@ concord/
 │   ├── concord-summary.md       # /concord-summary 增量总结
 │   ├── concord-review.md        # /concord-review 代码审查
 │   ├── concord-link.md          # /concord-link 注册外部项目引用
-│   ├── concord-model.md          # /concord-model 模型映射物化（CC GUI 下必用）
+│   ├── concord-model.md         # /concord-model 模型映射物化（CC GUI 下必用）
+│   ├── concord-rollback.md      # /concord-rollback 跨阶段回退（归档旧文档 + 改 state）
 │   └── concord-decision-test.md # /concord-decision-test 决策交互自测（唯一测试命令）
 ├── references/
 │   ├── workflow-guide.md        # 工作流详细指南（14 步 + 各级路径 + 契约机制）

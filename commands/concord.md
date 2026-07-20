@@ -16,6 +16,7 @@
 
 # 第 2 步：判定用户输入类别
 按 `references/confirm-words.md` 词表把你的输入归类为：
+- **回退类**（回退 / 回到 / 撤销 / rollback / undo …）→ 转交 `/concord-rollback`（**不在主路由里自动执行**），详见 `commands/concord-rollback.md`
 - **确认类**（ok / 可以 / 开始实施 / 审查 / 没问题 / 继续 …）→ 推进到下一阶段
 - **修改类**（拒绝但带回反馈 / 补充 / 改方案 / 不对 / 想改 …）→ 回到上一阶段，吸收新需求重做（**不是终止**）
 - **中止类**（不做了 / 算了 / 终止）→ 终止整个工作流
@@ -59,7 +60,12 @@
   - 中止类 → 终止。
 
 ## phase = REVIEWING / DONE
-- `code-reviewer` 跑完 → `DONE`，`pending="审查完成，可 /concord-summary 生成阶段总结；或说 '归档' 归档本次变更"`。
+- `code-reviewer` 跑完 → `DONE`，`pending=`：
+  > 审查完成 ✅
+  > ①**建议先 `git commit` 当前代码**（这是关键里程碑，便于后续任何回退都能回到此处）
+  > ②可 `/concord-summary` 生成阶段总结
+  > ③或说"归档"归档本次变更
+  > ④或说"回退"/`rollback` 进入回退流程（详见 `/concord-rollback`）
 
 # 第 4 步：每次动作后持久化状态
 更新 `.concord/state.md`：`phase`、`tier`、`change`、`pending`，并追加一行 `log`（时间 + 动作）。
