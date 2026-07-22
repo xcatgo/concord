@@ -14,7 +14,7 @@ state.md **只做"路由"**，**不做"详细状态记录"**：
 | **职责** | 全局路由 + 最小索引 | 该需求详细状态 + 历史 + Git + 决策 |
 | **内容** | `focus_requirement` + `requirements[]`（最小字段） | frontmatter + 7 个章节 |
 | **变化频次** | 低（每次状态推进） | 中（每个 agent 动作都更新） |
-| **进版本库** | ❌（`.concord/`） | ✅（`docs/concord/<seq>-<name>/`） |
+| **进版本库** | ❌（`.concord/`） | ✅（`docs/concord/<seq>_<name>_<tier>/`） |
 | **冲突风险** | 低（极简） | 中（但 git diff 友好） |
 
 **单一可信源原则**：详细状态/历史/Git 记录/决策都到 `<name>.md`，state.md 不重复存储。
@@ -39,7 +39,7 @@ focus_phase: 方案评审                              # 中文 phase
 
 # === 活跃需求（多需求并存，按最后更新时间倒序） ===
 # guid 是真实身份，seq 是展示序号，name 是短名
-# 文件夹名 = <seq>-<name>，不含 guid
+# 文件夹名 = <seq>_<name>_<tier>，不含 guid
 requirements:
   - guid: 550e8400-e29b-41d4-a716-446655440000                                # 标准 36 字符 UUID v4（绝对唯一，工具生成）
     seq: 0000                                     # 4 位全局序号（仅展示用）
@@ -151,10 +151,11 @@ pending: 请阅读需求文档并讨论开放问题，确认后说 ok
 | `guid` | **绝对唯一** | ❌ | state 索引、agent 委派、日志、commit 关联 |
 | `seq` | 项目内唯一 | ✅ | 文件夹名、index 排序 |
 | `name` | 不唯一 | ✅ | 文件夹名、index 展示 |
+| `tier` | 不唯一 | ✅ | 文件夹名、需求等级展示 |
 
 **核心规则**：
 - **真实身份 = guid**（永远不变、永远唯一）
-- **展示形式 = seq-name**（可改、可能重复）
+- **展示形式 = seq_name_tier**（可改、可能重复）
 - seq/name 改了不影响 guid；guid 改了 seq/name 不变
 - agent 委派、日志、commit 关联——**全部基于 guid**
 

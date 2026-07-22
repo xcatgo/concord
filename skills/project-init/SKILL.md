@@ -79,7 +79,7 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
   docs/concord/
   └── _requirements.md
   ```
-- **不预先建 5 个子目录**——需求文件夹按需在 triage 时建（`docs/concord/<seq>-<name>/00需求/...` 等）
+- **不预先建 5 个子目录**——需求文件夹按需在 triage 时建（`docs/concord/<seq>_<name>_<tier>/00需求/...` 等）
 - 同时创建 `.concord/archive/` 目录，用于存放已完成的变更归档快照
 - **架构说明**：Concord 自 v0.4.0 起支持**多需求并存**——每个需求独立目录、独立状态机、独立 GUID。详见 `docs/lifecycle-architecture.md`。
 

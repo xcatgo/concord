@@ -1,4 +1,4 @@
-回退当前 Concord 工作流到指定阶段，并把中间产物**移动归档**到 `.concord/archive/<stagedir>/<时间戳>/`，改 `.concord/state.md` 的 phase。同时同步更新需求元数据文档 `docs/concord/<seq>-<name>/<name>.md` 的阶段流转历史。涉及代码改动**不自动 git 操作**，只提示用户。
+回退当前 Concord 工作流到指定阶段，并把中间产物**移动归档**到 `.concord/archive/<stagedir>/<时间戳>/`，改 `.concord/state.md` 的 phase。同时同步更新需求元数据文档 `docs/concord/<seq>_<name>_<tier>/<name>.md` 的阶段流转历史。涉及代码改动**不自动 git 操作**，只提示用户。
 
 用法：
   /concord-rollback                          交互式：问目标阶段 → 归档范围 → git 提示
@@ -21,7 +21,7 @@
 
 # 归档范围（按当前 phase → 目标 phase 决定）
 
-> 所有路径基于需求文件夹 `docs/concord/<seq>-<name>/` 下。
+> 所有路径基于需求文件夹 `docs/concord/<seq>_<name>_<tier>/` 下。
 
 | 当前 phase | 目标 phase | 归档哪些子目录 | 保留哪些子目录 |
 |---|---|---|---|
@@ -44,7 +44,7 @@
    ```
    .concord/archive/
      <guid>/
-       <seq>-<name>/
+       <seq>_<name>_<tier>/
          01规划/
            2026-07-20_1430/
              00_方案评审_archived_2026-07-20_1430.md
@@ -58,7 +58,7 @@
              ...
    ```
    - **第 1 层** `<guid>`：需求真实身份（标准 36 字符 UUID v4）—— 保证不同需求互不污染
-   - **第 2 层** `<seq>-<name>`：展示用——还原时知道是哪个需求
+   - **第 2 层** `<seq>_<name>_<tier>`：展示用——还原时知道是哪个需求
    - **第 3 层** 阶段子目录
    - **第 4 层** 时间戳
 2. **`.concord/archive/` 本来就 `.gitignore` 不推远程**，占空间只占本地。
@@ -109,7 +109,7 @@
 
 3. 确认（涉及文档移动 + 状态改动，必须二次确认）
    - 显示：
-     - 当前需求：`<guid>` (`<seq>-<name>`)，phase `<当前 phase>` → 目标 phase `<目标 phase>`
+     - 当前需求：`<guid>` (`<seq>_<name>_<tier>`)，phase `<当前 phase>` → 目标 phase `<目标 phase>`
      - 即将归档的目录清单（含文件数）
      - 即将保留的目录清单
      - 代码改动是否涉及（`实施中`/`已实施` 回退到 `方案评审`/`需求确认` 时提示"代码改动请按 git 操作，详见下方指引"）
@@ -117,7 +117,7 @@
 
 4. 执行
    - 若 `--archive`（默认）：
-     - 对每个被归档目录，在 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/` 下建子目录。
+     - 对每个被归档目录，在 `.concord/archive/<guid>/<seq>_<name>_<tier>/<stagedir>/<时间戳>/` 下建子目录。
      - 用 `mv` 把原文件移过去，加 `_archived_<时间戳>` 后缀。
      - 写 `_log.md`。
    - 若 `--delete`：
@@ -131,7 +131,7 @@
      - `关联文档` → 如果有归档路径，可加注（可选）
 
 5. 完成反馈
-   - 报告：已归档到 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/`（路径列表），或已删除（文件列表）。
+   - 报告：已归档到 `.concord/archive/<guid>/<seq>_<name>_<tier>/<stagedir>/<时间戳>/`（路径列表），或已删除（文件列表）。
    - 若涉及代码改动 → 输出 git 操作指引（见上表），明确说"未自动执行，请按需选择"。
    - 提示：现在处于 `<新 phase>`，下一步该做什么（按目标阶段的默认 pending 走）。
 
@@ -153,6 +153,6 @@
 - **不擅动 tier/seq/name**：回退不修改 `tier`（规模等级不回退）、不修改 `seq`（序号不动）、不修改 `name`（短名不动）——guid 永远不动。
 - **`unit_tests` 不动**：用户曾选过"不写单测"的状态保留。
 - **`00需求/` 默认不归档**：需求文档是基础事实，回退到 `需求确认` 时由用户决定要不要在 planner 引导下重写（不改就保留）。
-- **归档不可逆**：移动后想找回旧版本从 `.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/` 拷回即可；但如果用 `--delete`，原文就没了。
+- **归档不可逆**：移动后想找回旧版本从 `.concord/archive/<guid>/<seq>_<name>_<tier>/<stagedir>/<时间戳>/` 拷回即可；但如果用 `--delete`，原文就没了。
 - **多次回退**：同一目录可被归档多次（每次建新的时间戳子目录），互不影响。
 - **多需求并存**：回退只影响当前 focus 需求，其他活跃需求 entry 不动。

@@ -22,6 +22,15 @@
 
 详细的状态枚举、schema、转移表见 `references/workflow-guide.md` 和 `references/state-schema.md`。
 
+# 第 1.4 步：Git 提交自动回填（每次启动执行）
+扫描 `git log --grep="Requirement-GUID:" --format="%H %s" -30`（最近 30 条），对每条匹配的 commit：
+- 提取尾部字段 Requirement-GUID、Requirement-Seq、Requirement-Name
+- 找到对应的元数据文档 `docs/concord/<seq>_<name>_*/<name>.md`（按 guid 匹配）
+- 检查其 Git 提交记录表 → 若无该 hash 则追加一行
+- 若找不到对应文档，跳过
+
+> 此步骤确保用户手动 git commit 后，下次会话自动补齐提交记录关联。
+
 # 第 1.5 步：焦点判定（**新需求显式门控**）
 - 读 `state.focus_requirement`（guid）。
 - **若空** → 扫 `state.requirements[].guid`：
@@ -58,7 +67,7 @@
 
 > **路径说明**：所有 `docs/concord/XX/YY.md` 实际为 `docs/concord/<focus_seq>-<focus_name>/XX/YY.md`。
 > - `focus_seq` 和 `focus_name` 从 `state.requirements[]` 里查 `focus_requirement`（guid）对应的 entry
-> - agent body 中所有路径用 `<seq>-<name>` 占位符
+> - agent body 中所有路径用 `<seq>_<name>_<tier>` 占位符
 > - agent 委派、日志、commit 关联——**全部基于 guid**
 
 ## focus_phase = 初始化
@@ -79,15 +88,15 @@
   - 复述你理解的需求
   - 问开放问题（功能边界、影响模块、特殊场景）
   - 记录关键决策（你**不写 state.md 的对话历史**，只在内存里维护）
-- `pending="对话模式：讨论需求细节，准备好后说 '写' 让我落档"`
+- `pending="📋 当前阶段：需求确认。下一阶段：方案评审（M/L/XL）/ 实施中（S）。讨论完成后说 '写' 或 '落档' 让我写入需求文档。"`
 
 ### 步骤 3：用户触发"写文档" → 委派 agent
-- 命中"写"/"沉淀"/"写吧"/"落档" 触发词 → 委派 `planner` 写 `docs/concord/<seq>-<name>/00需求/00_需求确认.md`
+- 命中"写"/"沉淀"/"写吧"/"落档" 触发词 → 委派 `planner` 写 `docs/concord/<seq>_<name>_<tier>/00需求/00_需求确认.md`
 - 需求文档 frontmatter 必填 6 字段：`guid` / `seq` / `name` / `tier` / `phase` / `created`
 - agent 写完返回文档要点 + 开放问题（如有）
 
 ### 步骤 4：阶段完成
-- `pending="需求文档已写。请阅读后说 'ok' 进入方案评审，或提修改"`
+- `pending="✅ 需求文档已写入。下一阶段：方案评审（M/L/XL）/ 实施中（S）。请阅读后说 'ok' 进入下一阶段，或说 '不对/改一下' 让我修改"`
 - 用户：
   - **确认类**（ok / 可以）→ 进入「需求终审」子流程：询问「是否进行审核并生成实施文档？」（选项框）→ 你确认后：
     - M/L/XL 级 → 进入 `方案评审`
@@ -101,14 +110,14 @@
 
 ### 步骤 1：主会话与用户对话
 - 讨论方案评审的关注点（可行性、完整性、风险点）
-- `pending="对话模式：讨论方案评审要点，准备好后说 '写' 让我落档"`
+- `pending="📋 当前阶段：方案评审。下一阶段：方案已定（确认后进入实施）。讨论方案设计/风险/验收标准，准备好后说 '写' 让我产出实施文档。"`
 
 ### 步骤 2：用户触发"写" → 委派 agent
-- 委派 `plan-reviewer`：对需求/方案做结构化评审，通过后产出**实施文档** `docs/concord/<seq>-<name>/01规划/00_方案评审.md`、`02_提案.md`、`03_设计.md`、`04_任务.md`、`01_意图锁与硬约束.md`
+- 委派 `plan-reviewer`：对需求/方案做结构化评审，通过后产出**实施文档** `docs/concord/<seq>_<name>_<tier>/01规划/00_方案评审.md`、`02_提案.md`、`03_设计.md`、`04_任务.md`、`01_意图锁与硬约束.md`
 - `04_任务.md` 必含「通过标志 + 验收标准」
 
 ### 步骤 3：阶段完成
-- `phase=方案已定`，`pending="实施文档已写。请阅读（含通过标志与验收标准），确认后说 '开始实施' 或提修改"`
+- `phase=方案已定`，`pending="✅ 实施文档已就绪（含通过标志与验收标准）。下一阶段：实施中（开始写代码）。请阅读后说 '开始实施' 进入下一阶段，或提修改意见回退方案评审"`
 
 ## focus_phase = 方案已定（等待你阅读实施文档）
 **对话模式**（用户可继续讨论实施细节）：
@@ -123,7 +132,7 @@
 ## focus_phase = 实施中 / 已实施
 **实施中对话模式**（v0.4.0+）：
 - `实施中`：`implementer` 跑完自动转 `已实施`
-- `已实施` 的 `pending="实施完成。请手动测试（L/XL 另附单元测试报告，请一并阅读），确认后说 '审查' 进入代码审查"`
+- `已实施` 的 `pending="✅ 实施完成，请手动测试。下一阶段：代码审查（审查代码变更）。确认后说 '审查' 或 'review' 进入下一阶段，或提修改意见回退实施"`
 - 用户：
   - **确认类**（review / 审查 / ok 审查）→ 委派 `code-reviewer` → `审查中` → 完成后 `已完成`
   - **修改类** → 回 `方案已定` 或 `实施中` 修订
@@ -132,23 +141,22 @@
 ## focus_phase = 审查中 / 已完成
 **审查对话模式**（v0.4.0+）：
 - `code-reviewer` 跑完 → `已完成`，`pending=`：
-  > 审查完成 ✅
-  > ①**建议先 `git commit` 当前代码**（这是关键里程碑，便于后续任何回退都能回到此处）
+  > ✅ 审查完成（当前阶段：代码审查 → 已完成）
+  > ①**建议先 `git commit` 当前代码**（关键里程碑，便于后续回退）
   > ②可 `/concord-summary` 生成阶段总结
-  > ③或说"归档"归档本次变更
-  > ④或说"回退"/`rollback` 进入回退流程（详见 `/concord-rollback`）
-  > ⑤或继续讨论审查反馈（修改类 → 回实施修订）
+  > ③说"归档"归档本次变更，或"回退"进入回退流程
+  > ④说"写" 将审查决策写入元数据文档
 
 # 第 4 步：每次动作后持久化状态
 更新 `.concord/state.md`：
 - 当前 focus 的 `phase` 变化
-- 改动的文档路径（含完整 `<seq>-<name>` 前缀）
+- 改动的文档路径（含完整 `<seq>_<name>_<tier>` 前缀）
 - `log` 追加一行（时间 + 动作）
 - `pending` 派生新提示（明确"对话模式"或"阶段完成等确认"）
 - **多需求时**：其他活跃需求 entry 不动，只改 focus 那一个
 - **不记录对话过程**——`state.md` 不存对话历史
 
-**同时同步更新需求元数据文档** `docs/concord/<seq>-<name>/<name>.md`：
+**同时同步更新需求元数据文档** `docs/concord/<seq>_<name>_<tier>/<name>.md`：
 - `当前状态` 章节：更新 phase / last_updated
 - `阶段流转历史` 表：追加新行（时间 + 阶段 + 动作）
 - `关联文档` 章节：如有新文档，补链接
@@ -169,11 +177,11 @@
 ```
 📦 提交检查点
 
-当前需求：<seq>-<name>（guid <guid>）
+当前需求：<seq>_<name>_<tier>（guid <guid>）
 当前阶段：审查通过 / 实施批次完成
 本批修改文件（git status --short）：
   M src/...
-  A docs/concord/<seq>-<name>/...
+  A docs/concord/<seq>_<name>_<tier>/...
 未跟踪文件：...
 
 建议检查是否加入 .gitignore（仅建议，不自动改）：

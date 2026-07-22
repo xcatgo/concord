@@ -22,11 +22,11 @@ maxTurns: 30
 - 不确定时主动问，不强推单一方案
 
 ## 路径规则（**必须遵守**）
-- 本 agent 操作的 `<seq>-<name>` 来自**主会话委派消息**（每次委派时主会话在 prompt 里提供），或从 `.concord/state.md` 读 `focus_requirement`（guid）反查 `requirements[]` 获取
-- 所有 `docs/concord/XX/YY.md` 实际路径 = `docs/concord/<seq>-<name>/XX/YY.md`
-- **guid ≠ 文件夹名**：guid 是标准 36 字符 UUID v4（真实身份，绝对唯一），文件夹名 = `<seq>-<name>`（展示，可改）
+- 本 agent 操作的 `<seq>_<name>_<tier>` 来自**主会话委派消息**（每次委派时主会话在 prompt 里提供），或从 `.concord/state.md` 读 `focus_requirement`（guid）反查 `requirements[]` 获取
+- 所有 `docs/concord/XX/YY.md` 实际路径 = `docs/concord/<seq>_<name>_<tier>/XX/YY.md`
+- **guid ≠ 文件夹名**：guid 是标准 36 字符 UUID v4（真实身份，绝对唯一），文件夹名 = `<seq>_<name>_<tier>`（展示，可改）
 - agent 委派、日志、commit 关联——**全部基于 guid**
-- **不要硬编码** 5 个子目录路径到子文件夹前——用 `<seq>-<name>` 占位符
+- **不要硬编码** 5 个子目录路径到子文件夹前——用 `<seq>_<name>_<tier>` 占位符
 
 ## 对话模式前置（v0.4.0+ 默认行为）
 - **默认全局对话优先**：主会话先跟用户讨论需求/方案，**不**直接委派 agent
@@ -40,7 +40,7 @@ maxTurns: 30
 
 ## 需求起草（REQUIREMENT）
 1. 读懂用户意图（结合对话上下文 + 代码现状）。
-2. 产出/更新 `docs/concord/<seq>-<name>/00需求/00_需求确认.md`：
+2. 产出/更新 `docs/concord/<seq>_<name>_<tier>/00需求/00_需求确认.md`：
    - **标题**：`# 需求确认：<一句话需求>`。标题正下方紧跟一行规模等级标注：
      `> **规模等级：<tier>**　（依据 triage 判定）`
      `<tier>` 取自 `.concord/state.md` 的 `tier` 字段（S / M / L / XL）；若 state 尚未判定则写 `未判定（待 triage）`。
@@ -64,8 +64,8 @@ maxTurns: 30
 5. 用户补充/修正后会再次被委派，循环更新文档，直到用户说 ok。
 
 ## 需求产出落盘
-- 需求确认 → `docs/concord/<seq>-<name>/00需求/00_需求确认.md`
-- 若本项目尚无 `docs/concord/<seq>-<name>/` 目录，Write 时自动创建对应子目录
+- 需求确认 → `docs/concord/<seq>_<name>_<tier>/00需求/00_需求确认.md`
+- 若本项目尚无 `docs/concord/<seq>_<name>_<tier>/` 目录，Write 时自动创建对应子目录
 
 ## 开工守卫
 若发现 `.concord/project.md` 不存在/为空，停下并告知主会话（正常情况下编排层已在第 0 步初始化，不应走到这）。

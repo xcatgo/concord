@@ -6,7 +6,7 @@
 - **seq = 展示序号**（可能重复，冲突时可改）
 - **name = 短名**（可改）
 
-seq 冲突 = 两个需求有相同 `<seq>-<name>` 文件夹名。**解决思路**：根据 guid 判定它们其实是不同需求，给其中之一分配新 seq，**不动 guid**。
+seq 冲突 = 两个需求有相同 `<seq>_<name>_<tier>` 文件夹名。**解决思路**：根据 guid 判定它们其实是不同需求，给其中之一分配新 seq，**不动 guid**。
 
 # 触发场景
 
@@ -32,7 +32,7 @@ git 当然能合并（标记冲突让用户解决文件级冲突），但**seq �
 
 ## 1. 扫描冲突
 
-扫 `docs/concord/` 下所有 `NNNN-*` 目录，提取每个的 seq（4 位数字前缀）。
+扫 `docs/concord/` 下所有 `NNNN_*` 目录，提取每个的 seq（4 位数字前缀）。
 
 判定冲突：
 - 两个或以上目录有**相同 seq**（如 `0000-水印功能/` 和 `0000-水印功能/`）→ seq 冲突
@@ -41,7 +41,7 @@ git 当然能合并（标记冲突让用户解决文件级冲突），但**seq �
 ## 2. 读取每个冲突的 guid
 
 对每个冲突目录：
-1. 读 `docs/concord/<seq>-<name>/00需求/00_需求确认.md` 的 frontmatter
+1. 读 `docs/concord/<seq>_<name>_<tier>/00需求/00_需求确认.md` 的 frontmatter
 2. 提取 `guid` 字段（如果 frontmatter 缺失则读 `.concord/state.md` 找对应 seq-name 的 entry 取 guid）
 3. 读 `.concord/state.md` 的 `requirements[]` 列表，对比 guid 列表
 

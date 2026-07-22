@@ -6,7 +6,7 @@
 Concord 不是一次性流水线。每次 `/concord` 调用都是一次「状态路由」：读取 `.concord/state.md` → 按当前阶段（phase）与你的输入推进 → 在下一个需要你介入的节点停下。
 - 每个阶段之间都留给你：**阅读生成的文档、手动测试、再输入确认**（如 `ok` / `开始实施` / `review`）。
 - 状态持久化到 `.concord/state.md`，可跨会话/重启恢复。
-- **v0.4.0+ 详细状态在 `docs/concord/<seq>-<name>/<name>.md`**（每个需求独立元数据文档，单一可信源）。state.md 只做路由。
+- **v0.4.0+ 详细状态在 `docs/concord/<seq>_<name>_<tier>/<name>.md`**（每个需求独立元数据文档，单一可信源）。state.md 只做路由。
 
 ## 目录结构（v0.4.0+）
 
@@ -20,14 +20,14 @@ Concord 不是一次性流水线。每次 `/concord` 调用都是一次「状态
 └── docs/concord/                          ← 项目文档（进版本库）
     ├── _requirements.md                   ← master 需求索引
     ├── linked-projects.md                 ← 【项目级】外部项目引用（只写名字）
-    ├── 0000-水印功能/
+    ├── 0000_水印功能_M/
     │   ├── 水印功能.md                    ← 【元数据】该需求单一可信源
     │   ├── 00需求/
     │   ├── 01规划/
     │   ├── 02实施/
     │   ├── 03审查/
     │   └── 04总结/
-    └── 0001-版本号参数/
+    └── 0001_版本号参数_S/
         └── ...
 ```
 
@@ -131,7 +131,7 @@ log:
 
 ## 契约桥接机制
 ### 意图锁
-- planner-reviewer 在 `docs/concord/01规划/03_设计.md` 顶部写一行 `## 意图锁`
+- planner 在 `docs/concord/01规划/03_设计.md` 顶部写一行 `## 意图锁`
 - 一句话锁定本次变更核心意图（例："为PDF添加水印，不改动签名流程"）
 - implementer 执行前必读，偏离意图的"顺手改动"必须停下回报
 - 防 scope creep（范围蔓延）
@@ -145,8 +145,8 @@ log:
 
 | 目录 | 内容 | 写入者 | 文件示例 |
 |---|---|---|---|
-| `00需求/` | 需求确认 + triage 分级 | planner-reviewer | `00_需求确认.md` |
-| `01规划/` | 方案评审 + 提案/设计/任务/意图锁 | planner-reviewer | `00_方案评审.md`、`01_意图锁与硬约束.md`、`02_提案.md`、`03_设计.md`、`04_任务.md` |
+| `00需求/` | 需求确认 + triage 分级 | planner | `00_需求确认.md` |
+| `01规划/` | 方案评审 + 提案/设计/任务/意图锁 | planner(设计) + plan-reviewer(审核) | `00_方案评审.md`、`01_意图锁与硬约束.md`、`02_提案.md`、`03_设计.md`、`04_任务.md` |
 | `02实施/` | 批次确认记录 + 单元测试报告 | implementer | `00_实施批次记录.md`、`01_单元测试报告.md` |
 | `03审查/` | 代码审查结果 | code-reviewer | `00_YYYY-MM-DD_review.md` |
 | `04总结/` | 阶段总结（增量） | summarizer | `00_YYYY-MM-DD_总结.md` |
@@ -174,7 +174,8 @@ log:
 ## 角色与模型
 | Agent | 角色 | 模型档 | 权限 |
 |---|---|---|---|
-| planner-reviewer | 规划+审核（含需求讨论） | opus | 写文档(acceptEdits)，不写业务代码 |
+| planner | 需求规划 | opus | 写文档(acceptEdits)，不写业务代码 |
+| plan-reviewer | 方案审核 + 产出实施文档 | sonnet | 写文档(acceptEdits)，不写业务代码 |
 | implementer | 实施（含按级别单测） | sonnet | 全工具，acceptEdits |
 | code-reviewer | 审查 | opus | 只读+跑测试 |
 | summarizer | 总结 | haiku | 只读+写文档 |
@@ -246,7 +247,7 @@ log:
 
 ## 冲突解决指南
 
-**多需求并存架构（v0.4.0+）下，每个需求独立目录 `docs/concord/<seq>-<name>/`**。seq 是 4 位展示序号，guid 是标准 36 字符 UUID v4 真实身份。
+**多需求并存架构（v0.4.0+）下，每个需求独立目录 `docs/concord/<seq>_<name>_<tier>/`**。seq 是 4 位展示序号，guid 是标准 36 字符 UUID v4 真实身份。
 
 ### 核心规则
 - **guid = 真实身份**（绝对唯一，工具生成，**永不动**）
@@ -260,7 +261,7 @@ log:
 
 ### 双层防御
 
-**预防式（**主要方案**）**：`triage` 阶段生成新 seq 时，扫现有 `NNNN-*` 取**第一个未使用**的 seq（不是 max+1，是找空位）。**永远不会有 seq 冲突**。
+**预防式（**主要方案**）**：`triage` 阶段生成新 seq 时，扫现有 `NNNN_*` 取 **max+1**（严格递增，不补中间 gap）。**永远不会有 seq 冲突**。
 
 **事后兜底（`/concord-resolve`）**：用户主动调，处理历史脏数据。
 

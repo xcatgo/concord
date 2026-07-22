@@ -1,12 +1,12 @@
 # 需求元数据文档模板
 
-> v0.4.0+ 引入。每个需求在 `<seq>-<name>/` 文件夹下有一个 `<name>.md` 元数据文档，作为该需求的**单一可信源（Single Source of Truth）**。
+> v0.4.0+ 引入。每个需求在 `<seq>_<name>_<tier>/` 文件夹下有一个 `<name>.md` 元数据文档，作为该需求的**单一可信源（Single Source of Truth）**。
 
 ## 文件位置
 
 ```text
 docs/concord/
-└── <seq>-<name>/
+└── <seq>_<name>_<tier>/
     ├── <name>.md              ← 【本文档说明的对象】元数据
     ├── 00需求/
     ├── 01规划/
@@ -142,4 +142,4 @@ last_updated: 2026-07-20 17:00
 ## 参考
 
 - 设计文档：`docs/lifecycle-architecture.md` 第 3.2 节
-- 模板实例：`docs/concord/<seq>-<name>/<name>.md`
+- 模板实例：`docs/concord/<seq>_<name>_<tier>/<name>.md`

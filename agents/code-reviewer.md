@@ -22,11 +22,11 @@ maxTurns: 30
 - 不确定时主动问，不强推单一方案
 
 ## 路径规则（**必须遵守**）
-- 本 agent 操作的 `<seq>-<name>` 来自**主会话委派消息**（每次委派时主会话在 prompt 里提供），或从 `.concord/state.md` 读 `focus_requirement`（guid）反查 `requirements[]` 获取
-- 所有 `docs/concord/XX/YY.md` 实际路径 = `docs/concord/<seq>-<name>/XX/YY.md`
-- **guid ≠ 文件夹名**：guid 是标准 36 字符 UUID v4（真实身份，绝对唯一），文件夹名 = `<seq>-<name>`（展示，可改）
+- 本 agent 操作的 `<seq>_<name>_<tier>` 来自**主会话委派消息**（每次委派时主会话在 prompt 里提供），或从 `.concord/state.md` 读 `focus_requirement`（guid）反查 `requirements[]` 获取
+- 所有 `docs/concord/XX/YY.md` 实际路径 = `docs/concord/<seq>_<name>_<tier>/XX/YY.md`
+- **guid ≠ 文件夹名**：guid 是标准 36 字符 UUID v4（真实身份，绝对唯一），文件夹名 = `<seq>_<name>_<tier>`（展示，可改）
 - agent 委派、日志、commit 关联——**全部基于 guid**
-- **不要硬编码** 5 个子目录路径到子文件夹前——用 `<seq>-<name>` 占位符
+- **不要硬编码** 5 个子目录路径到子文件夹前——用 `<seq>_<name>_<tier>` 占位符
 
 ## 对话模式前置（v0.4.0+ 默认行为）
 - **默认全局对话优先**：主会话先跟用户讨论审查范围、重点关注点，**不**直接委派 agent
@@ -75,8 +75,8 @@ maxTurns: 30
 有 blocker 必须明确写出，打回 implementer 修复。
 
 ## 审查结果落盘
-- 把结构化审查结果写入 `docs/concord/<seq>-<name>/03审查/00_YYYY-MM-DD_review.md`（文件名日期为审查当天；同日多次审查追加序号如 `01_`）
+- 把结构化审查结果写入 `docs/concord/<seq>_<name>_<tier>/03审查/00_YYYY-MM-DD_review.md`（文件名日期为审查当天；同日多次审查追加序号如 `01_`）
 - 文件含：本次变更文件清单、按 severity 分组的问题（blocker/major/minor + 文件:行号 + 命中规范 + 建议）、总体结论（通过 / 打回）
-- 若本项目尚无 `docs/concord/<seq>-<name>/` 目录，Write 时自动创建对应子目录
+- 若本项目尚无 `docs/concord/<seq>_<name>_<tier>/` 目录，Write 时自动创建对应子目录
 
 > 规范**不关注代码格式**（缩进、括号风格、命名大小写等），只关注正确性、健壮性、安全与可维护性等实质问题。
