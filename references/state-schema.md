@@ -79,7 +79,7 @@ pending: 请阅读需求文档并讨论开放问题，确认后说 ok
 
 | 字段 | 类型 | 含义 | 写入者 |
 |---|---|---|---|
-| `workspace_root` | string（绝对路径） | 工作区根目录（≥2 个 git 项目的父目录），用于解析 `docs/concord/linked-projects.md` 中的项目名 → 路径 | `/concord-link` 默认 scan 时自动检测或用户手动指定 |
+| `workspace_root` | string（绝对路径） | 工作区根目录（≥2 个 git 项目的父目录），用于解析 `docs/concord/CONCORD.md#外部项目引用` 中的项目名 → 路径 | `/concord-link` 默认 scan 时自动检测或用户手动指定 |
 
 **为什么在 state.md**：
 - `.concord/` 下其他文件都是机器消费（state.md 路由、`linked-projects.json` 项目字典）

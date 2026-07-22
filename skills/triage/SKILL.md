@@ -74,7 +74,7 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
                 return "0000"          # 首次跑必须是 0000
             return f"{max(used) + 1:04d}"  # 否则 max + 1（严格递增，不补 gap）
         ```
-        - **首次**：`docs/concord/` 下无任何 `NNNN-*` 目录 → seq = `0000`
+        - **首次**：`docs/concord/` 下无任何 `NNNN_*` 目录 → seq = `0000`
         - **后续**：seq = `max(已用) + 1`，4 位 0-pad 格式化（如 `0000`、`0001`、`0002`...）
         - **不补中间 gap**：已用 `[0000, 0002]` → 新需求 = `0003`（不补 `0001`）
         - **seq 不唯一**——以 `guid` 为真实身份，seq 只是展示序号，冲突由 `/concord-resolve` 处理
@@ -87,7 +87,7 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
         - 向 `requirements[]` 追加唯一 entry（`tier: 未判定`、`phase: 需求确认`）。
         - 将 `focus_requirement` 设为新 UUID，将 `focus_phase` 设为 `需求确认`。
          - 创建 `docs/concord/<seq>_<name>/`（临时目录，不含 tier——tier 尚未判定）。
-        - 更新 `docs/concord/_requirements.md`。
+        - 更新 `docs/concord/CONCORD.md` 需求索引节（追加一行：seq / name / tier / phase / guid）。
         - **创建需求元数据文档 `docs/concord/<seq>_<name>/<name>.md`**：
           - 按 `references/requirement-doc-template.md` 模板填充
           - frontmatter 必填：guid / seq / name / tier=未判定 / phase=需求确认 / created_at / last_updated
@@ -99,7 +99,7 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
 3. 用 Grep/Glob 扫描可能涉及的文件和模块（看 import/依赖关系）
 4. 估算影响范围：文件数、是否跨模块、是否动对外接口
  5. 给出级别 + 理由，例如："判定为 L 级，因为涉及 auth 和 pdf 两个模块，影响 7 个文件"
- 5.5. **目录重命名**：tier 判定后，将 `docs/concord/<seq>_<name>/` 重命名为 `docs/concord/<seq>_<name>_<tier>/`（如 `0000_水印功能/` → `0000_水印功能_L/`）。同步更新 `state.md` 和 `docs/concord/_requirements.md` 中的目录引用。
+ 5.5. **目录重命名**：tier 判定后，将 `docs/concord/<seq>_<name>/` 重命名为 `docs/concord/<seq>_<name>_<tier>/`（如 `0000_水印功能/` → `0000_水印功能_L/`）。同步更新 `state.md`、`CONCORD.md#需求索引` 中的目录引用。
  6. 告知用户将走的流程路径（用到的决策点和 agent）
 7. 用户无异议 → 按级别委派对应 agent
 

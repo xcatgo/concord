@@ -1,6 +1,6 @@
 # Concord — 多 Agent 契约驱动开发工作流 · 使用说明书
 
-> 一句话理解：**Concord = 4 个专职 AI 角色 + 一份"契约"（意图锁 + 约束清单）+ 自动分级 + 你拍板的决策点**。
+> 一句话理解：**Concord = 5 个专职 AI 角色 + 一份"契约"（意图锁 + 约束清单）+ 自动分级 + 你拍板的决策点**。
 > 你只管提需求、在关键节点确认，其余规划/实施/审查/总结交给不同角色协作完成，且执行绝不会跑偏。
 
 ---
@@ -28,14 +28,14 @@
 
 ### 0.0 多需求并存（v0.4.0+）
 
-每个需求有独立 GUID（标准 36 字符 UUID v4，绝对唯一）+ 独立目录 `docs/concord/<seq>-<name>/`，互不覆盖。
+每个需求有独立 GUID（标准 36 字符 UUID v4，绝对唯一）+ 独立目录 `docs/concord/<seq>_<name>_<tier>/`，互不覆盖。
 
 - **guid** = 真实身份，**永不动**（agent 委派、日志、commit 关联全用它）
-- **seq + name** = 展示，可改（文件夹名 `<seq>-<name>`）
+- **seq + name + tier** = 展示，可改（文件夹名 `<seq>_<name>_<tier>`）
 - **元数据文档 `<name>.md`** = 该需求单一可信源（frontmatter + 阶段历史 + Git 记录 + 决策）
 - **state.md** = 全局路由（极简，只做 focus + 最小索引）
 
-主会话自动维护所有需求列表，**多需求可并存**（如同时跑 3 个需求），master 索引 `docs/concord/_requirements.md` 一目了然。完整架构见 `docs/lifecycle-architecture.md`。
+主会话自动维护所有需求列表，**多需求可并存**（如同时跑 3 个需求），`docs/concord/CONCORD.md#需求索引` 一目了然。
 
 ### 0.1 四个角色（agent）
 
@@ -155,9 +155,9 @@ bash scripts/install.sh
    - 检测 state.md → 无活跃需求 → `new_requirement=true`
    - 判定 S（只改一个文件）
    - 创建 `<add-version-flag>.md`（frontmatter: GUID/seq/status/phase）
-   - master 索引 `_requirements.md` 追加新行
+    - `CONCORD.md#需求索引` 追加新行
 
-2. **planner-reviewer 开工检查**（首次用 → 自动 `project-init`）
+2. **planner 开工检查**（首次用 → 自动 `project-init`）
 
 3. **◆ DP1 需求确认** [v0.4.0+ 对话优先]
    - planner 在主会话复述（**不直接生成文档**）：
@@ -271,7 +271,7 @@ state.md 路由表为空
   → 你选 B → 创建 0003 (<refactor-args>.md)
 ```
 
-**主会话视角（`_requirements.md`）：**
+**主会话视角（`CONCORD.md#需求索引`）：**
 ```
 0001 ✓ 已完成 add-version-flag
 0002 📋 规划中 add-debug-flag (DP1 待确认)
@@ -366,7 +366,7 @@ CC GUI 会显示：`[triage] 判定级别：L（跨模块，多文件）`。
 > 觉得判错？直接说"这其实是 M 级"，主 agent 会调整路径。
 
 ### 步骤 4：首次使用 —— 自动初始化（仅第一次）
-如果是项目第一次用 Concord，planner-reviewer 检测到没有 `.concord/project.md`，自动运行 `project-init`：
+如果是项目第一次用 Concord，planner 检测到没有 `.concord/project.md`，自动运行 `project-init`：
 - 创建 `.concord/project.md` 技术栈模板
 - 提示确认技术栈（语言版本 / 框架 / 构建工具）
 
@@ -388,7 +388,7 @@ planner：
 
 **你要做：** 回复 `对` / `没错` / 或直接说哪里理解错了。
 
-DP1 通过后，triage 自动创建 `<name>.md` 元数据文档（v0.4.0+ 新增）和产品目录 `docs/concord/<seq>-<name>/`。
+DP1 通过后，triage 自动创建 `<name>.md` 元数据文档（v0.4.0+ 新增）和产品目录 `docs/concord/<seq>_<name>_<tier>/`。
 
 ### 步骤 6：看规划方案 + ◆ DP2 [v0.4.0+ 沟通原则 + 元数据]
 
@@ -462,7 +462,7 @@ summarizer 行为：
 - **同步更新** `<batch-compress>.md` 的状态：
   - frontmatter `status: planning → done`
   - `phase: 实施中 → 已完成`
-- 更新 master 索引 `_requirements.md`
+- 更新 `CONCORD.md#需求索引`
 
 ### 步骤 11：最终 commit 检查点 [v0.4.0+ 新增]
 
@@ -480,7 +480,7 @@ summarizer 行为：
 
 归档路径在 v0.4.0+ 变更为：
 ```
-.concord/archive/<guid>/<seq>-<name>/<stagedir>/<时间戳>/
+.concord/archive/<guid>/<seq>_<name>_<tier>/<stagedir>/<时间戳>/
 ```
 
 例如 0002 需求归档到：
@@ -500,12 +500,12 @@ summarizer 行为：
 | `/concord-list [active\|archived\|<guid>\|focus <guid>\|new]` | 列出/管理所有需求（活跃 + 已归档） | 多需求并存时查看/切换 focus |
 | `/concord-summary` | 触发增量阶段总结 | 一个需求做完、或一个里程碑想留档时 |
 | `/concord-review` | 触发代码审查（调用 code-reviewer 审当前变更） | 自己手改完代码想让 AI 审查时 |
-| `/concord-link`（无参） | **v0.4.0+** 默认 scan：自动检测 `workspace_root`（≥2 个 git 项目的父目录），勾选后写入项目级 `docs/concord/linked-projects.md` + 个人级 `.concord/linked-projects.json`（dict）+ `.concord/state.md` frontmatter `workspace_root` | 首次接入项目、团队共享外部引用时 |
+| `/concord-link`（无参） | **v0.4.0+** 默认 scan：自动检测 `workspace_root`（≥2 个 git 项目的父目录），勾选后写入项目级 `docs/concord/CONCORD.md#外部项目引用` + 个人级 `.concord/linked-projects.json`（dict）+ `.concord/state.md` frontmatter `workspace_root` | 首次接入项目、团队共享外部引用时 |
 | `/concord-link <项目名或路径>` | 按名搜索（workspace_root 下）或注册绝对路径，写入 `.concord/linked-projects.json`（个人级 dict，覆盖项目级） | 想让本项目 AI 参考另一个项目源码时 |
 | `/concord-link list` | 列出所有 linked 项目（项目级 MD + 个人级 JSON + 健康检查） | 查看已注册外部引用 |
 | `/concord-link remove <name>` | 移除某个 linked 项目（默认个人级 JSON，可用 `--project` 移除项目级） | 清理过期引用 |
 | `/concord-model apply` | 把当前 cc switch provider 的模型映射物化进部署态 agent（解决 CC GUI 下 subagent 别名不生效） | codemoss/CC GUI 环境、切了 provider 后 |
-| `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concord/archive/<guid>/<seq>-<name>/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
+| `/concord-rollback [to <phase>]` | 显式回退到指定阶段（归档旧文档到 `.concord/archive/<guid>/<seq>_<name>_<tier>/`、改 state.phase），代码改动按 git 处理 | 某阶段发现方案/实施有根本性错误要撤销重做时 |
 | `/concord-resolve [apply\|status\|fix <guid>]` | 自动解决需求 seq 冲突（基于 guid 判定真实身份，仅 rename seq 文件夹） | 多人协作 merge 后、跨项目复制需求后清理 |
 
 > 命令名带 `concord-` 前缀，避免与 Claude Code 内置命令（如 `/review` 审 PR）冲突。
@@ -514,7 +514,7 @@ summarizer 行为：
 
 ## 6. 模型分层配置详解
 
-Concord 的核心卖点：**4 个 agent 各用不同档位的模型**（规划/审查用强、总结用弱）。agent 文件 frontmatter 写的是档位别名 `opus/sonnet/haiku`，不是具体模型。
+Concord 的核心卖点：**5 个 agent 各用不同档位的模型**（规划/审查用强、总结用弱）。agent 文件 frontmatter 写的是档位别名 `opus/sonnet/haiku`，不是具体模型。
 
 ### 6.1 两种客户端，两套机制
 
@@ -539,7 +539,7 @@ Concord 的核心卖点：**4 个 agent 各用不同档位的模型**（规划/�
 
 ### 6.3 好处
 
-- 今天用 geek、明天换 kimi/DeepSeek：**只改 cc switch 三档 + 重 apply**，4 个 agent 源码一个字不动。
+- 今天用 geek、明天换 kimi/DeepSeek：**只改 cc switch 三档 + 重 apply**，5 个 agent 源码一个字不动。
 - 源码 `concord/agents/*.md` **永远是别名**，不写死任何私有模型名 → 跨客户端安全、可直接分享给别人。
 
 ### 6.4 验证
@@ -570,7 +570,7 @@ CC GUI 下跑一个需求（或 `/concord-model status`），确认 planner/code
 A：CC GUI（codemoss 外壳）过滤了 `/plugin`。改用本地复制法（见第 2 节），直接把 agent/skill/command 文件复制到 `~/.claude/`。
 
 **Q：项目第一次用 Concord 会怎样？**
-A：planner-reviewer 开工检查 `.concord/project.md`，不存在就自动跑 `project-init` 初始化（创建技术栈模板 + 建 `docs/concord/` 工作流文档树），然后提示你确认技术栈。
+A：planner 开工检查 `.concord/project.md`，不存在就自动跑 `project-init` 初始化（创建技术栈模板 + 建 `docs/concord/` 工作流文档树），然后提示你确认技术栈。
 
 **Q：换模型要改很多地方吗？**
 A：只改 cc switch 的三档映射（第 6 节那三行），agent 配置不动。
@@ -602,8 +602,9 @@ concord/
 ├── scripts/
 │   ├── install.sh               # ★ 一键安装脚本（复制本体 + 自动拉取 Superpowers + 模型物化）
 │   └── apply-models.py          # 模型物化核心（读 cc switch provider → 写部署态 agent）
-├── agents/                      # 4 个 subagent
-│   ├── planner-reviewer.md      # 规划+审核（opus，写文档 acceptEdits，含 DP1/意图锁/硬约束）
+├── agents/                      # 5 个 subagent
+│   ├── planner.md                # 规划（opus，写文档 acceptEdits）
+│   ├── plan-reviewer.md          # 方案审核（sonnet，写文档 acceptEdits）
 │   ├── implementer.md           # 实施（sonnet，全工具，acceptEdits，读意图锁+DP4+约束对照）
 │   ├── code-reviewer.md         # 审查（opus，只读，按 review-standards 规范审查）
 │   └── summarizer.md            # 总结（haiku，只读+写文档，增量记忆）
@@ -707,7 +708,7 @@ Concord 的审查规范是**两层**：
 - **升级 Concord**：重新运行 `bash scripts/install.sh`（或 `/install-concord`）即可。脚本只覆盖同名文件、不删除你 `~/.claude/` 下的其他内容；`usr/` 仅复制同名模板，**不会覆盖**你维护的团队/项目规范。
 - **升级 Superpowers**：重跑安装脚本即会重新 clone 最新版（已装时脚本会跳过，如需强制更新先删 `~/.claude/skills/writing-plans` 再跑）。
 - **升级 Superpowers**：重跑安装脚本即会重新 clone 最新版（已装时脚本会跳过，如需强制更新先删 `~/.claude/skills/writing-plans` 再跑）。
-- **改流程规则**：想调整分级标准改 `skills/triage/SKILL.md`；想改规划模板改 `agents/planner-reviewer.md`；全局生效，所有项目共用。
+- **改流程规则**：想调整分级标准改 `skills/triage/SKILL.md`；想改规划模板改 `agents/planner.md`；全局生效，所有项目共用。
 - **备份用户规范**：`usr/review-standards/` 下的规范是你的资产，建议随项目或单独备份，重装系统 / 换机器时迁移。
 
 ---
@@ -740,9 +741,8 @@ Concord 的审查规范是**两层**：
 
 ```
 docs/concord/
-├── _requirements.md                ← master 需求索引
-├── linked-projects.md              ← 项目级外部项目引用
-└── <seq>-<name>/                   ← 每个需求独立目录
+├── CONCORD.md                     ← 项目级信息总览（项目信息/模型配置/外部项目引用/需求索引）
+└── <seq>_<name>_<tier>/                ← 每个需求独立目录
     ├── <name>.md                   ← 【元数据】单一可信源
     ├── 00需求/
     ├── 01规划/

@@ -11,7 +11,7 @@
 # 你是主 agent，请逐步执行
 
 ## 1. 读 state.md 和元数据文档
-- 读 `.concord/state.md` 的 `requirements[]` 和 `_requirements.md`（master 索引）
+- 读 `.concord/state.md` 的 `requirements[]` 和 `docs/concord/CONCORD.md` 需求索引
 - **v0.4.0+**：合并两边数据（state 是路由源，`<name>.md` 元数据文档是详细可信源）
 - 合并逻辑：
   - state 给出快速索引（guid / seq / name / phase / last_updated）
@@ -52,8 +52,8 @@
   序号：0000
   tier：M
   阶段：方案评审
-  文件夹：docs/concord/0000-水印功能/
-  元数据文档：docs/concord/0000-水印功能/水印功能.md
+   文件夹：docs/concord/0000_水印功能_M/
+   元数据文档：docs/concord/0000_水印功能_M/水印功能.md
   文档清单：
     00需求/00_需求确认.md  (frontmatter 完整)
     01规划/00_方案评审.md
@@ -74,7 +74,7 @@
   关联文档链接：见 <name>.md "关联文档" 章节
 ```
 
-**健康检查**：自动检测 state.md / `_requirements.md` / `<name>.md` 元数据文档是否一致，不一致时标红提示。
+**健康检查**：自动检测 state.md / `CONCORD.md#需求索引` / `<name>.md` 元数据文档是否一致，不一致时标红提示。
 
 ## 5. 切换 focus（`focus <guid>`）
 - 校验 guid 在 requirements[] 里

@@ -7,7 +7,7 @@
 
 # 第 0 步：初始化门（每次调用最先做）
 检查项目根是否存在 `.concord/project.md` 且非空：
-- **不存在/为空** → 加载 `project-init` skill 完成初始化（创建 `.concord/project.md` 技术栈模板 + 建 `docs/concord/_requirements.md` master 索引 + 建 `.concord/archive/`），并在 `.concord/state.md` 写入初始状态：`focus_requirement=""`、`focus_phase=初始化`、`requirements=[]`。然后继续第 1 步。
+- **不存在/为空** → 加载 `project-init` skill 完成初始化（创建 `.concord/project.md` 技术栈模板 + 建 `docs/concord/CONCORD.md` 项目信息总览 + 建 `.concord/archive/`），并在 `.concord/state.md` 写入初始状态：`focus_requirement=""`、`focus_phase=初始化`、`requirements=[]`。然后继续第 1 步。
 - **已存在** → 跳过。
 
 > 这保证**任意第一次沟通（无论需求评估还是别的）都会先初始化**，不会拖到实施阶段才初始化。
@@ -65,7 +65,7 @@
 # 第 3 步：按 (focus_phase, 当前子状态) 路由
 完整转移表见 `references/workflow-guide.md`，主路径如下。
 
-> **路径说明**：所有 `docs/concord/XX/YY.md` 实际为 `docs/concord/<focus_seq>-<focus_name>/XX/YY.md`。
+> **路径说明**：所有 `docs/concord/XX/YY.md` 实际为 `docs/concord/<focus_seq>_<focus_name>_<tier>/XX/YY.md`。
 > - `focus_seq` 和 `focus_name` 从 `state.requirements[]` 里查 `focus_requirement`（guid）对应的 entry
 > - agent body 中所有路径用 `<seq>_<name>_<tier>` 占位符
 > - agent 委派、日志、commit 关联——**全部基于 guid**

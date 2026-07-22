@@ -11,6 +11,6 @@
    - 规范格式：`## 通用`(所有文件) / `## 适用语言：X`(该语言文件) / `## 适用后缀：.ext`(该扩展名)，按变更文件匹配
 4. 按 severity（blocker/major/minor）+ 文件:行号 输出
 5. 有 blocker 明确写出，打回 implementer 修复
-6. code-reviewer 把结构化结果落盘到 `docs/concord/03审查/00_YYYY-MM-DD_review.md`（同日多次审查递增序号 `01_` / `02_`）
+6. code-reviewer 把结构化结果落盘到 `docs/concord/<seq>_<name>_<tier>/03审查/00_YYYY-MM-DD_review.md`（同日多次审查递增序号 `01_` / `02_`）
 
 > 审查规范与代码格式无关，聚焦正确性、健壮性、安全与可维护性等实质问题；可用 review-standard skill 生成项目模板 / 配置 team 规范 / 覆盖全局规范。

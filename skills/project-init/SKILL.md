@@ -13,7 +13,7 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
 ## 执行步骤
 
 ### 1. 检查全局配置（一次性，跨项目复用）
-- 确认 `~/.claude/agents/` 下有 4 个 agent 文件（planner-reviewer / implementer / code-reviewer / summarizer）
+- 确认 `~/.claude/agents/` 下有 5 个 agent 文件（planner / plan-reviewer / implementer / code-reviewer / summarizer）
 - 确认 cc switch 已配 opus/sonnet/haiku 三档模型
 - 缺失 → 告知用户先配全局，停下等用户配好
 
@@ -74,17 +74,17 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
 - 完成初始化后，把 `project.md` 的要点摘要（已探测出的语言、框架、构建命令）返回给用户，请用户核对。
 
 ### 5. 创建文档目录（按需求级架构）
-- 建 master 索引（`docs/concord/_requirements.md`，表头，无数据行；v0.4.0+ 改名，旧名 `_index.md` 弃用）：
+- 建项目级信息总览（`docs/concord/CONCORD.md`，含 TOC + 项目信息/模型配置/外部项目引用/需求索引 四节）：
   ```
   docs/concord/
-  └── _requirements.md
+  └── CONCORD.md
   ```
 - **不预先建 5 个子目录**——需求文件夹按需在 triage 时建（`docs/concord/<seq>_<name>_<tier>/00需求/...` 等）
 - 同时创建 `.concord/archive/` 目录，用于存放已完成的变更归档快照
 - **架构说明**：Concord 自 v0.4.0 起支持**多需求并存**——每个需求独立目录、独立状态机、独立 GUID。详见 `docs/lifecycle-architecture.md`。
 
 ### 6. 配置项目级权限放行（关键）
-- **目的**：让 Concord 在 `.concord/` 下读写 `state.md` / `project.md` / `linked-projects.md`，以及在 `docs/concord/` 下读写需求文件夹（含 `<name>.md` 元数据文档）时**不再每次弹确认**。权限跟项目走、与 cc switch provider / 模型无关。
+- **目的**：让 Concord 在 `.concord/` 下读写 `state.md` / `project.md` / `CONCORD.md`，以及在 `docs/concord/` 下读写需求文件夹（含 `<name>.md` 元数据文档）时**不再每次弹确认**。权限跟项目走、与 cc switch provider / 模型无关。
 - **操作**：确保项目根 `.claude/settings.json`（项目级，注意不是用户级 `~/.claude/settings.json`）的 `permissions.allow` 含以下五条：
   ```
   "Read(/.concord/**)",
@@ -103,7 +103,7 @@ description: 当项目未接入工作流（无 .concord/ 目录或缺 project.md
 - 告知用户：初始化完成，可开始输入需求
 - 全局 agent 配置已就绪，本项目无需再配 agent
 - 模型由 cc switch 全局管理，换模型在 cc switch 改
-- 如需让 AI 参考其他项目（如工具库/共享静态库），用 `/concord-link <项目名或路径>` 注册，写入 `.concord/linked-projects.md`（仅本地，不提交）
+- 如需让 AI 参考其他项目（如工具库/共享静态库），用 `/concord-link <项目名或路径>` 注册，写入 `docs/concord/CONCORD.md#外部项目引用`（项目级，进版本库）
 
 ## 项目信息文件探测速查表
 

@@ -16,10 +16,9 @@ Concord 不是一次性流水线。每次 `/concord` 调用都是一次「状态
 │   ├── state.md                           ← 路由（focus + requirements 最小索引）
 │   ├── project.md                         ← 项目信息
 │   ├── archive/                           ← 回退归档
-│   └── linked-projects.md                 ← 个人级外部项目引用（可选覆盖）
+│   ├── linked-projects.json                ← 个人级外部项目引用（JSON dict，可选覆盖）
 └── docs/concord/                          ← 项目文档（进版本库）
-    ├── _requirements.md                   ← master 需求索引
-    ├── linked-projects.md                 ← 【项目级】外部项目引用（只写名字）
+    ├── CONCORD.md                          ← 项目级信息总览（项目信息/模型配置/外部项目引用/需求索引）
     ├── 0000_水印功能_M/
     │   ├── 水印功能.md                    ← 【元数据】该需求单一可信源
     │   ├── 00需求/
@@ -156,10 +155,10 @@ log:
 > 目录在 `project-init` 时创建；各 agent 首次写入也会自动建目录。
 
 ## 外部项目引用（linked-projects）
-`/concord-link` 命令可注册本项目需要参考的外部项目（如共享静态库、工具库），写入 `.concord/linked-projects.md`。
-- 文件格式：表格 `| 名称 | 路径 | 类型 | 描述 | 关键词 |`，可附带可选 `search_roots` 列表（按项目名搜索时的额外扫描根）。
-- 路径为绝对路径，**仅存于本地 `.concord/`，不提交远程**（隐私安全）。
-- agent 在需要参考外部实现/接口时，先读 `.concord/linked-projects.md` 拿到路径，再按绝对路径直接读外部项目源码（永远指向磁盘最新版，不复制代码进本项目）。
+`/concord-link` 命令可注册本项目需要参考的外部项目（如共享静态库、工具库），写入 `docs/concord/CONCORD.md#外部项目引用`（项目级，团队共享）。
+- 文件格式：项目级用 CONCORD.md 表格，个人级用 `.concord/linked-projects.json`（JSON dict，含绝对路径）。
+- 路径为绝对路径，**仅存于本地 `.concord/linked-projects.json`，不提交远程**（隐私安全）。
+- agent 在需要参考外部实现/接口时，先读 `docs/concord/CONCORD.md#外部项目引用` 拿到项目名，再结合 `linked-projects.json` 的路径映射直接读外部项目源码（永远指向磁盘最新版，不复制代码进本项目）。
 - 注册：主会话跑 `/concord-link <项目名>`（自动搜索并让你确认）或 `/concord-link <绝对路径>`（直接校验加入）。
 
 ## 决策点说明（已并入状态机，不再独立阻塞）
@@ -266,7 +265,7 @@ log:
 **事后兜底（`/concord-resolve`）**：用户主动调，处理历史脏数据。
 
 ### `/concord-resolve` 工作原理
-1. 扫 `docs/concord/` 下所有 `NNNN-*` 目录
+1. 扫 `docs/concord/` 下所有 `NNNN_*` 目录
 2. 提取每个的 seq
 3. 判定冲突：seq 重号（如多个 `0000-水印功能/`）
 4. 对每组冲突读各目录 `00需求/00_需求确认.md` frontmatter 提取 guid

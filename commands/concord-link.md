@@ -13,7 +13,7 @@
 # 文件位置（v0.4.0+ 双层）
 
 ```
-docs/concord/linked-projects.md    ← 【项目级】只写项目名 + 用途（MD），进版本库，团队共享
+docs/concord/CONCORD.md#外部项目引用    ← 【项目级】只写项目名 + 用途（MD），进版本库，团队共享
 .concord/linked-projects.json      ← 【个人级】JSON dict（key=项目名），绝对路径，不进版本库
 .concord/state.md                  ← frontmatter 新增 workspace_root 字段（个人全局配置）
 ```
@@ -80,8 +80,9 @@ docs/concord/linked-projects.md    ← 【项目级】只写项目名 + 用途�
 
 6. **同时写三个文件**
 
-   a. **`docs/concord/linked-projects.md`**（项目级 MD，团队共享，只写名字）：
+   a. **`docs/concord/CONCORD.md#外部项目引用`**（项目级 MD，团队共享，只写名字）：
       ```markdown
+      ## 外部项目引用
       - name: shared-lib
         purpose: 共享代码库（提供 string/log/file 等基础工具）
       - name: project-b
@@ -121,7 +122,7 @@ docs/concord/linked-projects.md    ← 【项目级】只写项目名 + 用途�
    ```
    ✓ workspace_root: C:/Users/im_xlq/projects
    ✓ state.md frontmatter 已更新（首次写入 workspace_root）
-   ✓ docs/concord/linked-projects.md 已更新（新增 2 个项目）
+    ✓ docs/concord/CONCORD.md#外部项目引用 已更新（新增 2 个项目）
    ✓ .concord/linked-projects.json 已更新（新增 2 个项目 + 路径）
    ✓ 解析后路径：
      - shared-lib   → C:/Users/im_xlq/projects/shared-lib
@@ -165,7 +166,7 @@ docs/concord/linked-projects.md    ← 【项目级】只写项目名 + 用途�
 ```
 📋 Linked Projects
 
-项目级（docs/concord/linked-projects.md，团队共享）：
+项目级（docs/concord/CONCORD.md#外部项目引用，团队共享）：
   ✓ shared-lib       workspace_root/shared-lib  [存在]
   ⚠ missing-proj     workspace_root/missing-proj  [路径不存在]
 
@@ -182,12 +183,12 @@ docs/concord/linked-projects.md    ← 【项目级】只写项目名 + 用途�
 ## 5. `/concord-link remove <项目名>`
 
 - 默认从个人级（`.concord/linked-projects.json`）移除——删除该 key
-- `--project` → 从项目级（`docs/concord/linked-projects.md`）移除
+- `--project` → 从项目级（`docs/concord/CONCORD.md#外部项目引用`）移除
 - 二次确认
 
 # 配置文件格式
 
-## 项目级（`docs/concord/linked-projects.md`，保留 MD）
+## 项目级（`docs/concord/CONCORD.md#外部项目引用`，保留 MD）
 
 ```markdown
 # Linked Projects（项目级，团队共享）
@@ -279,7 +280,7 @@ requirements: [...]
 
 # 工作流集成
 
-- `project-init` 阶段：建空的 `docs/concord/linked-projects.md`（项目级）
+- `project-init` 阶段：建空的 `docs/concord/CONCORD.md`（含项目信息/模型配置/外部项目引用/需求索引四节）
 - `/concord-link`（无参）默认 scan，任意时机可用
 - `/concord-list` 列表里不直接展示 linked-projects，但 `/concord-link list` 可查
-- agent 工作时：如发现当前任务依赖外部项目源码，会读 `linked-projects.json`（个人级优先）或 `linked-projects.md`（项目级）解析路径并参考
+- agent 工作时：如发现当前任务依赖外部项目源码，会读 `linked-projects.json`（个人级优先）或 `CONCORD.md#外部项目引用`（项目级）解析路径并参考

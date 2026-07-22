@@ -58,12 +58,12 @@ git 当然能合并（标记冲突让用户解决文件级冲突），但**seq �
 2. **其他 entry 重新分配 seq**：
    - 取 `docs/concord/` 下**所有**目录的最大 seq（避免重复）
    - 新 seq = 最大 + 1
-   - 例：现有 `0000`, `0001`, `0002`；冲突两个都叫 `0000-水印功能` → 第二个新 seq = `0003`
-3. **rename 文件夹**：`0000-水印功能/` → `0003-水印功能/`（用 `mv`）
-4. **同步 seq 字段**（**只改 seq，不动 guid**）：
-   - `.concord/state.md` requirements[] 里该 entry 的 `seq` 字段
-   - `docs/concord/_index.md`（master 索引）该行的 `seq` 列
-   - `docs/concord/0003-水印功能/00需求/00_需求确认.md` frontmatter `seq` 字段
+    - 例：现有 `0000`, `0001`, `0002`；冲突两个都叫 `0000_水印功能_M` → 第二个新 seq = `0003`
+ 3. **rename 文件夹**：`0000_水印功能_M/` → `0003_水印功能_M/`（用 `mv`）
+ 4. **同步 seq 字段**（**只改 seq，不动 guid**）：
+    - `.concord/state.md` requirements[] 里该 entry 的 `seq` 字段
+    - `docs/concord/CONCORD.md` 需求索引节中该行的 `seq` 列
+    - `docs/concord/0003_水印功能_M/00需求/00_需求确认.md` frontmatter `seq` 字段
    - 文档内文**不改**（`# 需求确认：<一句话需求>` 不带 seq）
 5. 重复直到所有冲突解决
 
@@ -77,13 +77,13 @@ git 当然能合并（标记冲突让用户解决文件级冲突），但**seq �
 
 组 1：seq 0000 冲突
   - docs/concord/0000-水印功能/   guid=550e8400-e29b-41d4-a716-446655440000  (保留)
-  - docs/concord/0000-水印功能/   guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a  → 重命名为 0003-水印功能
+  - docs/concord/0000_水印功能_M/   guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a  → 重命名为 0003_水印功能_M
 
 操作：
-  ✓ mv 0000-水印功能/ → 0003-水印功能/   (guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a)
+  ✓ mv 0000_水印功能_M/ → 0003_水印功能_M/   (guid=7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a)
   ✓ state.md: 7d444840-9dc0-4d43-b8dd-0f5b1c4f5d2a entry seq 0000 → 0003
-  ✓ _index.md: 对应行 seq 列同步
-  ✓ 0003-水印功能/00需求/00_需求确认.md frontmatter seq 同步
+  ✓ CONCORD.md#需求索引：对应行 seq 列同步
+  ✓ 0003_水印功能_M/00需求/00_需求确认.md frontmatter seq 同步
 
 完成。guid 字段未动。
 ```

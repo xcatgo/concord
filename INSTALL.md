@@ -124,7 +124,7 @@ cp -R /tmp/superpowers/skills/. "$DST/skills/"
 ## 6. 验证
 
 ```bash
-ls "$HOME/.claude/agents" | grep -E "planner-reviewer|implementer|code-reviewer|summarizer"
+ls "$HOME/.claude/agents" | grep -E "planner|plan-reviewer|implementer|code-reviewer|summarizer"
 ```
 
 在 CC GUI 里输入 `/`，应能看到：`/concord` `/concord-summary` `/concord-review`
@@ -145,7 +145,8 @@ ls "$HOME/.claude/agents" | grep -E "planner-reviewer|implementer|code-reviewer|
 ## 8. 卸载
 
 ```bash
-rm -f "$HOME/.claude/agents/planner-reviewer.md" \
+rm -f "$HOME/.claude/agents/planner.md" \
+      "$HOME/.claude/agents/plan-reviewer.md" \
       "$HOME/.claude/agents/implementer.md" \
       "$HOME/.claude/agents/code-reviewer.md" \
       "$HOME/.claude/agents/summarizer.md"
