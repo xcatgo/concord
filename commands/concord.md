@@ -82,7 +82,7 @@
 - `pending="对话模式：讨论需求细节，准备好后说 '写' 让我落档"`
 
 ### 步骤 3：用户触发"写文档" → 委派 agent
-- 命中"写"/"沉淀"/"写吧"/"落档" 触发词 → 委派 `planner-reviewer`（模式=REQUIREMENT）写 `docs/concord/<seq>-<name>/00需求/00_需求确认.md`
+- 命中"写"/"沉淀"/"写吧"/"落档" 触发词 → 委派 `planner` 写 `docs/concord/<seq>-<name>/00需求/00_需求确认.md`
 - 需求文档 frontmatter 必填 6 字段：`guid` / `seq` / `name` / `tier` / `phase` / `created`
 - agent 写完返回文档要点 + 开放问题（如有）
 
@@ -104,7 +104,7 @@
 - `pending="对话模式：讨论方案评审要点，准备好后说 '写' 让我落档"`
 
 ### 步骤 2：用户触发"写" → 委派 agent
-- 委派 `planner-reviewer`（模式=PLAN_REVIEW）：对需求/方案做结构化评审，通过后产出**实施文档** `docs/concord/<seq>-<name>/01规划/00_方案评审.md`、`02_提案.md`、`03_设计.md`、`04_任务.md`、`01_意图锁与硬约束.md`
+- 委派 `plan-reviewer`：对需求/方案做结构化评审，通过后产出**实施文档** `docs/concord/<seq>-<name>/01规划/00_方案评审.md`、`02_提案.md`、`03_设计.md`、`04_任务.md`、`01_意图锁与硬约束.md`
 - `04_任务.md` 必含「通过标志 + 验收标准」
 
 ### 步骤 3：阶段完成

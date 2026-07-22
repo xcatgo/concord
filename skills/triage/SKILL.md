@@ -31,7 +31,7 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
 - 单个功能点或中等 bug
 - 影响 2-5 个文件，限定在单模块内
 - 不改对外接口
-→ 轻量流程：DP1 需求确认 → planner-reviewer(规划) → implementer → code-reviewer
+→ 轻量流程：DP1 需求确认 → planner(规划) → plan-reviewer(审核) → implementer → code-reviewer
 
 ### S（小改动）
 - typo、单行修复、配置微调
@@ -45,7 +45,7 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
      - 读指纹 `~/.claude/.concord-model-sync.json`。
      - **一致**（providerId 与三档都相同）→ 跳过，不重写。
      - **不一致**（切了 provider，或首次无指纹）→ 重跑模型物化：
-       用 Edit 把 `~/.claude/agents/` 下 4 个 agent 的 `model:` 改成当前 provider 的具体名（planner/code-reviewer→opus 档、implementer→sonnet 档、summarizer→haiku 档），并重写指纹文件。
+               用 Edit 把 `~/.claude/agents/` 下 5 个 agent 的 `model:` 改成当前 provider 的具体名（planner/code-reviewer→opus 档、plan-reviewer/implementer→sonnet 档、summarizer→haiku 档），并重写指纹文件。
        改完提示用户重启 CC GUI（若当前会话已加载旧 agent）。
    - 若 `~/.codemoss/config.json` 不存在（官方 CLI）→ 跳过，别名经 env 已正常解析。
    - 目的：切 provider 后自动把模型刷对，避免 subagent 仍请求旧模型致 503。
@@ -102,8 +102,8 @@ description: 需求分级判定。收到开发需求时使用，按影响范围�
 
 ## 委派对应关系
 - S → implementer → code-reviewer
-- M → planner-reviewer(规划) → implementer → code-reviewer
-- L/XL → planner-reviewer(规划+审核) → [DP2终审] → planner-reviewer(实施方案+审核) → [DP3确认] → implementer(含DP4批次) → code-reviewer → summarizer
+- M → planner(规划) → plan-reviewer(审核) → implementer → code-reviewer
+- L/XL → planner(规划) → plan-reviewer(审核) → [DP2终审] → plan-reviewer(实施方案) → [DP3确认] → implementer(含DP4批次) → code-reviewer → summarizer
 
 ## 注意
 - 判定靠主 agent 自动，不强制用户确认（跑两周若频繁判错再加确认环节）

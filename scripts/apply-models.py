@@ -32,7 +32,8 @@ SYNC_MARK = os.path.join(HOME, ".claude", ".concord-model-sync.json")
 
 # agent -> 档位（必须与 concord/agents/*.md 的 model: 字段保持一致）
 AGENTS = {
-    "planner-reviewer": "opus",
+    "planner": "opus",
+    "plan-reviewer": "sonnet",
     "implementer": "sonnet",
     "code-reviewer": "opus",
     "summarizer": "haiku",

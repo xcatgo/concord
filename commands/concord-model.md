@@ -24,10 +24,11 @@ apply 流程（你是主 agent，请逐步执行）：
 3. 交叉校验
    - 读 ~/.claude/settings.json 的 codemossProviderId，若与 current 不一致 → 警告用户（以 config.json 为准），建议重启 CC GUI。
 4. 物化（用 Edit 工具改 ~/.claude/agents/*.md 的 model: 字段，只改 frontmatter 第一行 model:）
-   - planner-reviewer → opus 档具体名
-   - implementer      → sonnet 档具体名
-   - code-reviewer    → opus 档具体名
-   - summarizer       → haiku 档具体名
+   - planner           → opus 档具体名
+   - plan-reviewer     → sonnet 档具体名
+   - implementer       → sonnet 档具体名
+   - code-reviewer     → opus 档具体名
+   - summarizer        → haiku 档具体名
    - 某档位无映射则跳过该 agent 并提示。
 5. 写指纹文件 ~/.claude/.concord-model-sync.json：
    { "providerId": current, "opus":..., "sonnet":..., "haiku":... }
