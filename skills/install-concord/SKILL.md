@@ -1,31 +1,27 @@
 ---
 name: install-concord
-description: 安装或升级 Concord 插件到全局 ~/.claude/（复制 agents/skills/commands/references/usr，并拉取 Superpowers 依赖）。当用户说"安装 concord""部署 concord""升级 concord""重新安装 concord""初始化 concord 插件"或要求安装本插件时调用。
+description: Install or upgrade Concord for Codex by copying agents, skills, commands, references, and usr templates to ~/.codex and enabling multi_agent.
 ---
 
-# Install Concord 技能
+# Install Concord
 
-本技能用于把 Concord 插件部署 / 升级到全局配置目录 `~/.claude/`。逻辑与插件根目录的 `INSTALL.md` 一致。
+Use this skill when the user asks to install, deploy, upgrade, or reinstall Concord.
 
-## 步骤
+## Steps
 
-1. **定位插件根目录**：即包含本技能文件 `skills/install-concord/SKILL.md` 的上级目录（向上两级），
-   其中包含 `scripts/install.sh` 与 `INSTALL.md`。
-
-2. **优先运行安装脚本**（最干净）：
-   ```bash
-   bash "<插件根>/scripts/install.sh"
+1. Locate the Concord repository root, which contains `scripts/install.ps1`, `scripts/install.sh`, and `INSTALL.md`.
+2. Run the platform installer:
+   - Windows: `powershell -ExecutionPolicy Bypass -File scripts/install.ps1`
+   - macOS/Linux/Git Bash: `bash scripts/install.sh`
+3. The installer copies Concord files to `~/.codex/`, creates `~/.codex/concord/models.toml` if missing, and enables:
+   ```toml
+   [features]
+   multi_agent = true
    ```
-   脚本会复制 Concord 本体到 `~/.claude/`，并自动处理 Superpowers 依赖（已装跳过、未装 clone）。
+4. Tell the user to restart Codex and verify `/concord`, `/concord-review`, and `/concord-summary` are visible.
 
-3. **若脚本无法运行**（如环境无 bash），按 `INSTALL.md` 的「第 4 节 手动安装步骤」用 cp 命令完成复制，
-   并同样处理 Superpowers（检测 `~/.claude/skills/writing-plans`，缺失则 `git clone https://github.com/obra/superpowers.git` 后复制其 `skills/`）。
+## Notes
 
-4. **完成后提示用户**：重启 CC GUI / Claude Code 使配置生效；输入 `/` 应能看到
-   `/concord` `/concord-summary` `/concord-review` `/concord-decision-test` `/install-concord`。
-
-## 注意
-- 全局目录 `~/.claude/`：Windows 实际为 `C:\Users\<用户名>\.claude`。
-- `usr/` 仅含模板，复制不会覆盖用户已建的团队 / 项目规范。
-- Superpowers 是可选依赖（git clone obra/superpowers 复制 skills/），本技能已能自动处理；Concord 不再依赖外部 OpenSpec，方案文档由自身 `.concord/` + `docs/concord/01规划/` 管理。
-- CC GUI（codemoss 外壳）不支持 `/plugin` 命令，一律用复制文件方式，不要尝试 `/plugin install`。
+- Do not install to any other assistant home directory.
+- Do not fetch external workflow dependencies.
+- Existing user files under `~/.codex/usr` and `~/.codex/references/review-standards.md` must be preserved when possible.

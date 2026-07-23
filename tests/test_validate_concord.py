@@ -1,0 +1,98 @@
+import importlib.util
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "validate-concord.py"
+
+
+def load_validator():
+    spec = importlib.util.spec_from_file_location("validate_concord", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ValidateConcordTests(unittest.TestCase):
+    def test_detects_broken_links_but_ignores_template_examples(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "existing.md").write_text("ok\n", encoding="utf-8")
+            (root / "README.md").write_text(
+                '[ok](existing.md "title")\n[bad](missing.md)\n',
+                encoding="utf-8",
+            )
+            refs = root / "references"
+            refs.mkdir()
+            (refs / "requirement-doc-template.md").write_text(
+                "[example](./00需求/00_需求确认.md)\n",
+                encoding="utf-8",
+            )
+
+            findings = validator.check_markdown_links(root)
+
+        self.assertEqual(1, len(findings))
+        self.assertIn("README.md", findings[0])
+        self.assertIn("missing.md", findings[0])
+
+    def test_detects_legacy_state_schema_in_runtime_docs(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            refs = root / "references"
+            refs.mkdir()
+            (refs / "workflow-guide.md").write_text(
+                textwrap.dedent(
+                    """
+                    # Guide
+                    ```markdown
+                    phase: REQUIREMENT
+                    tier: 未判定
+                    ```
+                    """
+                ),
+                encoding="utf-8",
+            )
+
+            findings = validator.check_legacy_state_schema(root)
+
+        self.assertEqual(1, len(findings))
+        self.assertIn("workflow-guide.md", findings[0])
+
+    def test_requires_git_log_to_read_commit_body_for_trailers(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            commands = root / "commands"
+            commands.mkdir()
+            (commands / "concord.md").write_text(
+                '扫描 `git log --grep="Requirement-GUID:" --format="%H %s" -30`。\n',
+                encoding="utf-8",
+            )
+
+            findings = validator.check_git_trailer_scan(root)
+
+        self.assertEqual(1, len(findings))
+        self.assertIn("%s", findings[0])
+
+    def test_detects_legacy_requirement_directory_protocol(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text(
+                "Use docs/concord/0002-batch-compress/ for the requirement.\n",
+                encoding="utf-8",
+            )
+
+            findings = validator.check_legacy_protocol_text(root)
+
+        self.assertEqual(1, len(findings))
+        self.assertIn("0002-batch-compress", findings[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
