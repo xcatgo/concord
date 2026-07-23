@@ -1,6 +1,6 @@
 # Concord Codex Install Guide
 
-This file is the installation entry point for Concord. Concord now installs only as a Codex plugin bundle.
+Concord installs only as a Codex plugin bundle.
 
 ## What Gets Installed
 
@@ -12,20 +12,27 @@ The installer copies these repository directories into `~/.codex/`:
 - `references/`
 - `usr/`
 
-It also creates this file when missing:
+Codex loads user-facing Concord entrypoints from `skills/`. Concord now exposes only:
 
 ```text
-~/.codex/concord/models.toml
+concord
+install-concord
 ```
 
-And it ensures this feature flag exists in `~/.codex/config.toml`:
+The installer removes legacy split entrypoints from older installs, creates this file when missing:
+
+```text
+~/.codex/concord/models.json
+```
+
+and ensures this feature flag exists in `~/.codex/config.toml`:
 
 ```toml
 [features]
 multi_agent = true
 ```
 
-If `config.toml` already exists, the installer creates a timestamped backup before editing it. If `models.toml` already exists, the installer keeps it.
+If `config.toml` already exists, the installer creates a timestamped backup before editing it. If `models.json` already exists, the installer keeps it.
 
 ## PowerShell Install
 
@@ -73,7 +80,7 @@ cp -R commands "$HOME/.codex/"
 cp -R references "$HOME/.codex/"
 cp -R usr "$HOME/.codex/"
 mkdir -p "$HOME/.codex/concord"
-test -f "$HOME/.codex/concord/models.toml" || cp references/codex-model-routing.toml "$HOME/.codex/concord/models.toml"
+test -f "$HOME/.codex/concord/models.json" || cp references/codex-model-routing.json "$HOME/.codex/concord/models.json"
 python scripts/codex_installer_config.py "$HOME/.codex/config.toml"
 ```
 
@@ -82,26 +89,24 @@ python scripts/codex_installer_config.py "$HOME/.codex/config.toml"
 Default routing is copied from:
 
 ```text
-references/codex-model-routing.toml
+references/codex-model-routing.json
 ```
 
 User override path:
 
 ```text
-~/.codex/concord/models.toml
+~/.codex/concord/models.json
 ```
 
-Edit the user override file to map roles to profiles or to change concrete model names.
+Edit the user override file or use `concord model apply` to map each role directly to `model` and optional `reasoning_effort`.
 
 ## Verify
 
-After installing, restart Codex and confirm the slash command list includes:
+After installing, restart Codex and confirm the entrypoint list includes:
 
 ```text
-/concord
-/concord-review
-/concord-summary
-/concord-model
+concord
+install-concord
 ```
 
 Optional repository checks:
@@ -114,7 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 
 ## Upgrade
 
-Run the installer again. Concord overwrites installed plugin files with the repository version, preserves existing `~/.codex/concord/models.toml`, and keeps user-maintained files under `~/.codex/usr/`.
+Run the installer again. Concord overwrites installed plugin files with the repository version, removes legacy split entrypoints, preserves existing `~/.codex/concord/models.json`, and keeps user-maintained files under `~/.codex/usr/`.
 
 ## Uninstall
 
@@ -126,14 +131,9 @@ rm -f "$HOME/.codex/agents/plan-reviewer.md"
 rm -f "$HOME/.codex/agents/implementer.md"
 rm -f "$HOME/.codex/agents/code-reviewer.md"
 rm -f "$HOME/.codex/agents/summarizer.md"
-rm -rf "$HOME/.codex/skills/project-init"
-rm -rf "$HOME/.codex/skills/triage"
-rm -rf "$HOME/.codex/skills/review-standard"
+rm -rf "$HOME/.codex/skills/concord"
 rm -rf "$HOME/.codex/skills/install-concord"
 rm -f "$HOME/.codex/commands/concord.md"
-rm -f "$HOME/.codex/commands/concord-review.md"
-rm -f "$HOME/.codex/commands/concord-summary.md"
-rm -f "$HOME/.codex/commands/concord-model.md"
 ```
 
-Keep `~/.codex/usr/` unless you intentionally want to remove user-maintained standards.
+Keep `~/.codex/usr/` and `~/.codex/concord/models.json` unless you intentionally want to remove user-maintained configuration.

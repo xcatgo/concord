@@ -29,7 +29,7 @@ class ValidateConcordTests(unittest.TestCase):
             refs = root / "references"
             refs.mkdir()
             (refs / "requirement-doc-template.md").write_text(
-                "[example](./00需求/00_需求确认.md)\n",
+                "[example](./00需求/02需求确认.md)\n",
                 encoding="utf-8",
             )
 

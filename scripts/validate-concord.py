@@ -18,7 +18,6 @@ IGNORED_DIRS = {
 
 TEMPLATE_LINK_EXCEPTIONS = {
     Path("references/requirement-doc-template.md"),
-    Path("docs/02_设计文档/00_生命周期架构.md"),
 }
 
 RUNTIME_DOCS = (
@@ -82,7 +81,9 @@ def check_markdown_links(root: Path) -> list[str]:
 
 def check_legacy_state_schema(root: Path) -> list[str]:
     findings: list[str] = []
-    legacy_pattern = re.compile(r"(?m)^\s*(phase:\s*REQUIREMENT|tier:\s*未判定|change:\s*未创建)")
+    legacy_pattern = re.compile(
+        r"(?m)^\s*(phase:\s*REQUIREMENT|tier:\s*未判定|change:\s*未创建)"
+    )
     for directory in RUNTIME_DOCS:
         base = root / directory
         if not base.exists():

@@ -9,7 +9,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ConcordRoot = Resolve-Path (Join-Path $ScriptDir "..")
 $CodexHome = Join-Path $HOME ".codex"
 $ModelsDir = Join-Path $CodexHome "concord"
-$ModelsFile = Join-Path $ModelsDir "models.toml"
+$ModelsFile = Join-Path $ModelsDir "models.json"
 $ConfigFile = Join-Path $CodexHome "config.toml"
 
 function Write-Step($Message) {
@@ -44,6 +44,51 @@ function Copy-ConcordTree($Source, $Destination, $Label, [string[]]$PreserveExis
     Copy-Item -LiteralPath $Item.FullName -Destination $Destination -Recurse -Force
   }
   Write-Host "  [OK] $Label -> $Destination"
+}
+
+function Remove-LegacyEntrypoints() {
+  $LegacySkills = @(
+    "concord-review",
+    "concord-summary",
+    "concord-model",
+    "concord-list",
+    "concord-link",
+    "concord-rollback",
+    "concord-resolve",
+    "concord-decision-test",
+    "project-init",
+    "triage",
+    "review-standard"
+  )
+  foreach ($Name in $LegacySkills) {
+    $Path = Join-Path (Join-Path $CodexHome "skills") $Name
+    if ($DryRun) {
+      Write-Host "  [DRY] remove legacy skill $Path"
+    } elseif (Test-Path -LiteralPath $Path) {
+      Remove-Item -LiteralPath $Path -Recurse -Force
+      Write-Host "  [OK] removed legacy skill $Path"
+    }
+  }
+
+  $LegacyCommands = @(
+    "concord-review.md",
+    "concord-summary.md",
+    "concord-model.md",
+    "concord-list.md",
+    "concord-link.md",
+    "concord-rollback.md",
+    "concord-resolve.md",
+    "concord-decision-test.md"
+  )
+  foreach ($Name in $LegacyCommands) {
+    $Path = Join-Path (Join-Path $CodexHome "commands") $Name
+    if ($DryRun) {
+      Write-Host "  [DRY] remove legacy command $Path"
+    } elseif (Test-Path -LiteralPath $Path) {
+      Remove-Item -LiteralPath $Path -Force
+      Write-Host "  [OK] removed legacy command $Path"
+    }
+  }
 }
 
 function Find-Python() {
@@ -82,29 +127,32 @@ Write-Host " Source : $ConcordRoot"
 Write-Host " Target : $CodexHome"
 Write-Host "=================================================="
 
-Write-Step "[1/3] Copy Concord Codex components..."
+Write-Step "[1/4] Copy Concord Codex components..."
 Copy-ConcordTree (Join-Path $ConcordRoot "agents")     (Join-Path $CodexHome "agents")     "agents"
 Copy-ConcordTree (Join-Path $ConcordRoot "skills")     (Join-Path $CodexHome "skills")     "skills"
 Copy-ConcordTree (Join-Path $ConcordRoot "commands")   (Join-Path $CodexHome "commands")   "commands"
 Copy-ConcordTree (Join-Path $ConcordRoot "references") (Join-Path $CodexHome "references") "references" @("review-standards.md")
 Copy-ConcordTree (Join-Path $ConcordRoot "usr")        (Join-Path $CodexHome "usr")        "usr templates"
 
-Write-Step "[2/3] Install default model routing..."
+Write-Step "[2/4] Remove legacy split entrypoints..."
+Remove-LegacyEntrypoints
+
+Write-Step "[3/4] Install default model routing..."
 Ensure-Directory $ModelsDir
 if ($DryRun) {
   Write-Host "  [DRY] create $ModelsFile if missing"
 } elseif (Test-Path -LiteralPath $ModelsFile -PathType Leaf) {
   Write-Host "  [KEEP] $ModelsFile"
 } else {
-  Copy-Item -LiteralPath (Join-Path $ConcordRoot "references\codex-model-routing.toml") -Destination $ModelsFile
+  Copy-Item -LiteralPath (Join-Path $ConcordRoot "references\codex-model-routing.json") -Destination $ModelsFile
   Write-Host "  [OK] model routing -> $ModelsFile"
 }
 
-Write-Step "[3/3] Enable Codex multi-agent support..."
+Write-Step "[4/4] Enable Codex multi-agent support..."
 Enable-MultiAgent
 
 Write-Host ""
 Write-Host "=================================================="
 Write-Host "  Install complete. Restart Codex to load Concord."
-Write-Host "  After restart, / should show /concord /concord-summary /concord-review"
+Write-Host "  After restart, Codex should show concord and install-concord entrypoints."
 Write-Host "=================================================="

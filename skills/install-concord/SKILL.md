@@ -13,12 +13,12 @@ Use this skill when the user asks to install, deploy, upgrade, or reinstall Conc
 2. Run the platform installer:
    - Windows: `powershell -ExecutionPolicy Bypass -File scripts/install.ps1`
    - macOS/Linux/Git Bash: `bash scripts/install.sh`
-3. The installer copies Concord files to `~/.codex/`, creates `~/.codex/concord/models.toml` if missing, and enables:
+3. The installer copies Concord files to `~/.codex/`, creates `~/.codex/concord/models.json` if missing, and enables:
    ```toml
    [features]
    multi_agent = true
    ```
-4. Tell the user to restart Codex and verify `/concord`, `/concord-review`, and `/concord-summary` are visible.
+4. Tell the user to restart Codex and verify `concord` and `install-concord` entrypoints are visible.
 
 ## Notes
 

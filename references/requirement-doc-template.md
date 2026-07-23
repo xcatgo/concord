@@ -1,10 +1,16 @@
-# Requirement Metadata Template
+# 需求主文档模板
+
+文件名直接使用需求名，例如：
+
+```text
+docs/concord/0001_批量导入用户_L/批量导入用户.md
+```
 
 ```yaml
 ---
 guid: <uuid-v4>
 seq: "0000"
-name: <short-name>
+name: <需求名>
 tier: S/M/L/XL
 phase: 需求确认
 created_at: YYYY-MM-DD HH:MM
@@ -12,40 +18,46 @@ last_updated: YYYY-MM-DD HH:MM
 ---
 ```
 
-## Source Request
+## 原始需求
 
-<original user request>
+<用户最初提出的需求>
 
-## Current State
+## 当前状态
 
-- Phase:
-- Pending:
+- 当前阶段：
+- 待确认事项：
+- 下一步：
 
-## Intent Lock
+## 意图锁
 
-<one sentence describing what this requirement must and must not change>
+<一句话说明本需求只做什么、不做什么、必须保持什么不变。>
 
-## Linked Documents
+## 阶段文档
 
-- Requirement:
-- Plan review:
-- Design:
-- Tasks:
-- Implementation notes:
-- Review:
-- Summary:
+| 阶段 | 文档 |
+|---|---|
+| 需求 | `00需求/02需求确认.md` |
+| 技术方案 | `01技术方案/00技术计划书.md` |
+| 计划审核 | `02计划审核/00计划审核报告.md` |
+| 实施 | `03实施/00实施记录.md` |
+| 代码审核 | `04代码审核/00代码审核报告.md` |
+| 总结 | `05总结/00需求总结.md` |
 
-## Decisions
+## 用户确认记录
 
-| Time | Decision | Reason |
+| 时间 | 决策点 | 确认内容 |
 |---|---|---|
 
-## Git Records
+## Git 记录
 
-| Time | Commit | Note |
+| 时间 | Commit | 说明 |
 |---|---|---|
 
-## Phase History
+## 阶段历史
 
-| Time | Phase | Action |
+| 时间 | 阶段 | 动作 |
 |---|---|---|
+
+## 备注
+
+需求主文档不记录外部项目路径或项目级外部引用。需要读取外部上下文时，在技术计划书中引用 `docs/concord/CONCORD.md` 里的项目级外部项目名称。

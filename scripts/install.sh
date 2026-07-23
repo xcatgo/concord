@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONCORD_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CODEX_HOME="${HOME}/.codex"
 MODELS_DIR="${CODEX_HOME}/concord"
-MODELS_FILE="${MODELS_DIR}/models.toml"
+MODELS_FILE="${MODELS_DIR}/models.json"
 CONFIG_FILE="${CODEX_HOME}/config.toml"
 
 run_or_echo() {
@@ -47,6 +47,50 @@ copy_tree() {
     echo "  [KEEP] ${dst}/${preserve}"
   fi
   echo "  [OK] ${label} -> ${dst}"
+}
+
+remove_legacy_entrypoints() {
+  local legacy_skills=(
+    concord-review
+    concord-summary
+    concord-model
+    concord-list
+    concord-link
+    concord-rollback
+    concord-resolve
+    concord-decision-test
+    project-init
+    triage
+    review-standard
+  )
+  local name
+  for name in "${legacy_skills[@]}"; do
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "  [DRY] remove legacy skill ${CODEX_HOME}/skills/${name}"
+    elif [ -e "${CODEX_HOME}/skills/${name}" ]; then
+      rm -rf "${CODEX_HOME}/skills/${name}"
+      echo "  [OK] removed legacy skill ${CODEX_HOME}/skills/${name}"
+    fi
+  done
+
+  local legacy_commands=(
+    concord-review.md
+    concord-summary.md
+    concord-model.md
+    concord-list.md
+    concord-link.md
+    concord-rollback.md
+    concord-resolve.md
+    concord-decision-test.md
+  )
+  for name in "${legacy_commands[@]}"; do
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "  [DRY] remove legacy command ${CODEX_HOME}/commands/${name}"
+    elif [ -e "${CODEX_HOME}/commands/${name}" ]; then
+      rm -f "${CODEX_HOME}/commands/${name}"
+      echo "  [OK] removed legacy command ${CODEX_HOME}/commands/${name}"
+    fi
+  done
 }
 
 find_python() {
@@ -87,7 +131,7 @@ echo " Target : ${CODEX_HOME}"
 echo "=================================================="
 
 echo ""
-echo "[1/3] Copy Concord Codex components..."
+echo "[1/4] Copy Concord Codex components..."
 copy_tree "${CONCORD_ROOT}/agents"     "${CODEX_HOME}/agents"     "agents"
 copy_tree "${CONCORD_ROOT}/skills"     "${CODEX_HOME}/skills"     "skills"
 copy_tree "${CONCORD_ROOT}/commands"   "${CODEX_HOME}/commands"   "commands"
@@ -95,23 +139,27 @@ copy_tree "${CONCORD_ROOT}/references" "${CODEX_HOME}/references" "references" "
 copy_tree "${CONCORD_ROOT}/usr"        "${CODEX_HOME}/usr"        "usr templates"
 
 echo ""
-echo "[2/3] Install default model routing..."
+echo "[2/4] Remove legacy split entrypoints..."
+remove_legacy_entrypoints
+
+echo ""
+echo "[3/4] Install default model routing..."
 run_or_echo mkdir -p "$MODELS_DIR"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "  [DRY] create ${MODELS_FILE} if missing"
 elif [ -f "$MODELS_FILE" ]; then
   echo "  [KEEP] ${MODELS_FILE}"
 else
-  cp "${CONCORD_ROOT}/references/codex-model-routing.toml" "$MODELS_FILE"
+  cp "${CONCORD_ROOT}/references/codex-model-routing.json" "$MODELS_FILE"
   echo "  [OK] model routing -> ${MODELS_FILE}"
 fi
 
 echo ""
-echo "[3/3] Enable Codex multi-agent support..."
+echo "[4/4] Enable Codex multi-agent support..."
 enable_multi_agent
 
 echo ""
 echo "=================================================="
 echo "  Install complete. Restart Codex to load Concord."
-echo "  After restart, / should show /concord /concord-summary /concord-review"
+echo "  After restart, Codex should show concord and install-concord entrypoints."
 echo "=================================================="

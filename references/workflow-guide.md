@@ -1,49 +1,63 @@
-# Concord Workflow Guide
+# Concord 工作流指南
 
-Concord is a Codex-only multi-agent workflow. The main session orchestrates state and spawns specialized roles with runtime model routing.
+Concord 是 Codex-only 多 agent 工作流。主会话负责维护状态、控制决策点，并按角色模型路由 spawn 专门 agent。
 
-## Roles
+## 单入口
 
-| Role | Responsibility | Default profile |
-|---|---|---|
-| planner | requirement document and intent lock | strong |
-| plan-reviewer | plan review and implementation documents | strong |
-| implementer | accepted code changes with TDD | balanced |
-| code-reviewer | read-only review | strong |
-| summarizer | incremental summary | fast |
+用户日常只使用：
 
-## Lifecycle
+```text
+concord <子命令> [参数]
+```
+
+不带子命令时，开始或继续当前 focus 需求。安装或升级使用 `install-concord`。
+
+## 角色
+
+| 角色 | 职责 |
+|---|---|
+| planner | 需求澄清、需求确认、意图锁 |
+| plan-reviewer | 技术方案、硬约束、测试计划、验收标准 |
+| implementer | 按计划实施代码和测试 |
+| code-reviewer | 只读代码审核 |
+| summarizer | 阶段总结和归档 |
+
+模型由 `~/.codex/concord/models.json` 在 spawn 时决定。
+
+## 生命周期
 
 1. `初始化`
-2. `需求确认`
-3. `方案评审`
-4. `方案已定`
-5. `实施中`
-6. `已实施`
-7. `审查中`
-8. `已完成`
-9. `已归档`
+2. `需求澄清`
+3. `需求确认`
+4. `技术方案`
+5. `计划审核`
+6. `待实施`
+7. `实施中`
+8. `代码审核`
+9. `已完成`
+10. `已归档`
 
-## Decision Points
+## 决策点
 
-- DP1: confirm requirement understanding.
-- DP2: confirm the final plan.
-- DP3: confirm implementation may start.
-- DP4: confirm each L/XL implementation batch may continue.
+- DP1：需求确认后，确认 AI 对需求的理解。
+- DP2：技术方案完成后，确认方案、边界、风险和验收标准。
+- DP3：实施开始前，确认 implementer 可以动代码。
+- DP4：L/XL 分批实施期间，确认上一批结果和下一批范围。
 
-Codex does not provide a hard lifecycle pause. Concord enforces soft pauses through prompt protocol: stop, summarize the decision, and wait for explicit user confirmation.
+Codex 没有硬生命周期暂停。Concord 使用软停顿协议：在决策点停止、总结等待确认的问题，并等待用户明确回复。
 
-## Tier Routing
+## 规模路由
 
-- S: implementer -> code-reviewer.
-- M: planner -> plan-reviewer -> implementer -> code-reviewer.
-- L: full lifecycle with DP1-DP4.
-- XL: full lifecycle with batching, repeated review, and summary.
+- S：implementer -> code-reviewer。
+- M：planner -> plan-reviewer -> implementer -> code-reviewer。
+- L：完整生命周期，包含 DP1-DP4。
+- XL：完整生命周期，按批次实施、重复审核和总结。
 
-## State Files
+## 状态文件
 
-- `.concord/state.md`: small routing state and current focus.
-- `docs/concord/CONCORD.md`: project-level index.
-- `docs/concord/<seq>_<name>_<tier>/<name>.md`: requirement metadata and history.
+- `.concord/state.md`：轻量路由状态和当前 focus。
+- `.concord/links.local.json`：本机外部项目路径解析，不进入 git。
+- `docs/concord/CONCORD.md`：项目级档案和需求索引。
+- `docs/concord/<序号>_<需求名>_<S/M/L/XL>/<需求名>.md`：需求主文档。
 
-GUID is the stable identity. Sequence and name are display fields.
+GUID 是稳定身份。序号、名称和级别是展示字段。

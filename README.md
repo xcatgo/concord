@@ -1,36 +1,54 @@
 # Concord
 
-Concord is a Codex-only multi-agent workflow plugin. It keeps the original Concord discipline: five roles, demand lifecycle documents, intent locks, decision pauses, implementation constraints, and review standards.
+[English](README.md) | [中文](README.zh-CN.md)
 
-The new runtime direction is simple:
+Concord is a Codex-only multi-agent workflow plugin for requirement management, staged planning, implementation discipline, review, and summaries.
+
+The current direction is simple:
 
 - Codex is the only supported host.
-- Roles are platform-neutral prompts under `agents/`.
-- Model selection happens at spawn time through Codex runtime model routing.
-- The installer deploys Concord into `~/.codex/`.
-- Multi-agent orchestration uses Codex `spawn_agent` requests.
+- Users remember one daily entrypoint: `concord`.
+- Installation uses the separate bootstrap entrypoint: `install-concord`.
+- Role prompts live under `agents/` and do not bind models.
+- Model routing is JSON and is applied when Concord builds a Codex `spawn_agent` request.
 
 ## Architecture
-
-Concord has three layers.
 
 | Layer | Purpose |
 |---|---|
 | Core workflow | S/M/L/XL triage, lifecycle state, requirement documents, decision points, intent locks, constraints, review rules |
-| Role registry | `planner`, `plan-reviewer`, `implementer`, `code-reviewer`, `summarizer` prompts without model bindings |
-| Codex adapter | Resolves role model profiles and builds spawn requests for Codex |
+| Role registry | `planner`, `plan-reviewer`, `implementer`, `code-reviewer`, `summarizer` prompts |
+| Codex adapter | Resolves per-role JSON model config and builds spawn requests |
 
-## Roles
+## Daily Command
 
-| Role | Runtime profile | Responsibility |
-|---|---|---|
-| `planner` | `strong` | Clarify demand, define scope, create planning artifacts |
-| `plan-reviewer` | `strong` | Challenge the plan before implementation |
-| `implementer` | `balanced` | Implement with tests and respect the intent lock |
-| `code-reviewer` | `strong` | Review changes; read-only by role discipline |
-| `summarizer` | `fast` | Produce compact lifecycle summaries |
+Use `concord <subcommand> [arguments]`. No subcommand starts or continues the focused requirement.
 
-The role files do not bind concrete models. The Codex adapter resolves the model when a role is spawned.
+| Command | Purpose |
+|---|---|
+| `concord` | Start or continue the focused requirement |
+| `concord new "<request>"` | Create a new requirement |
+| `concord continue` | Continue current focus |
+| `concord list` | List requirements |
+| `concord focus <seq\|GUID\|name>` | Switch focus |
+| `concord review` | Run read-only code review |
+| `concord summary` | Generate a requirement summary |
+| `concord rollback <phase>` | Reopen or roll back a phase |
+| `concord model` | Show model routing |
+| `concord model apply` | Apply JSON model routing from the user message |
+| `concord model apply-file <path>` | Apply a JSON model routing file |
+| `concord model role <role>` | Resolve one role model |
+| `concord model spawn <role> <task>` | Preview a spawn request |
+| `concord link` | List project-level external projects |
+| `concord link add <name> <path>` | Add an external project |
+| `concord link scan` | Scan sibling projects |
+| `concord link resolve <name\|key>` | Resolve an external project path |
+| `concord standard` | Show review standards |
+| `concord standard edit` | Edit project review standards |
+| `concord resolve` | Maintenance: fix requirement index conflicts |
+| `concord decision-test` | Development: test decision pauses |
+
+User-facing subcommands accept strict commands, structured blocks such as JSON, and natural language when the intent is clear.
 
 ## Install
 
@@ -56,83 +74,48 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash scripts/install.sh --dry-run
 ```
 
-The installer copies `agents/`, `skills/`, `commands/`, `references/`, and `usr/` into `~/.codex/`. It also creates `~/.codex/concord/models.toml` if it does not already exist, and ensures `~/.codex/config.toml` contains:
+The installer copies Concord files into `~/.codex/`, removes legacy split entrypoints, creates `~/.codex/concord/models.json` if missing, and ensures `~/.codex/config.toml` contains:
 
 ```toml
 [features]
 multi_agent = true
 ```
 
-Existing user model routing is preserved.
+After restart, Codex should show `concord` and `install-concord`.
 
 ## Model Routing
 
-Default routing lives in `references/codex-model-routing.toml`.
+Default routing lives in `references/codex-model-routing.json`.
 
 User overrides live at:
 
 ```text
-~/.codex/concord/models.toml
+~/.codex/concord/models.json
 ```
 
-Default profiles:
+Each role directly declares `model` and optional `reasoning_effort`:
 
-```toml
-[roles]
-planner = "strong"
-plan-reviewer = "strong"
-implementer = "balanced"
-code-reviewer = "strong"
-summarizer = "fast"
-default = "balanced"
-
-[profiles.strong]
-model = "gpt-5.6-sol"
-reasoning_effort = "high"
-service_tier = "priority"
-
-[profiles.balanced]
-model = "gpt-5.6-terra"
-reasoning_effort = "medium"
-service_tier = "priority"
-
-[profiles.fast]
-model = "gpt-5.6-luna"
-reasoning_effort = "low"
-service_tier = "priority"
+```json
+{
+  "version": 1,
+  "roles": {
+    "planner": {
+      "model": "gpt-5.6-terra",
+      "reasoning_effort": "medium"
+    },
+    "implementer": {
+      "model": "gpt-5.5",
+      "reasoning_effort": "medium"
+    }
+  }
+}
 ```
 
-The adapter helper is `scripts/codex_model_router.py`.
+Unsupported fields such as `service_tier`, `access`, or `permissions` are rejected. Read-only review is role discipline, not a hard Codex permission field.
 
-It exposes:
-
-- `load_model_routing()`
-- `resolve_role_profile(role)`
-- `build_spawn_request(role, task, available_agent_types)`
-
-Spawn behavior:
-
-- If Codex exposes an `agent_type` matching the role, Concord uses that role directly.
-- If the role is not available, Concord falls back to `default` and injects a role prompt marker into the task message.
-- Every spawn request explicitly includes `model`, with optional `reasoning_effort` and `service_tier`.
-
-## Commands
-
-| Command | Purpose |
-|---|---|
-| `/concord` | Start or continue the main workflow |
-| `/concord-review` | Run code review |
-| `/concord-summary` | Produce a lifecycle summary |
-| `/concord-model` | Inspect or explain Codex model routing |
-| `/concord-list` | List active requirement records |
-| `/concord-link` | Link repository context to Concord state |
-| `/concord-rollback` | Roll back a workflow phase document |
-| `/concord-resolve` | Resolve requirement sequence conflicts |
-| `/concord-decision-test` | Exercise decision-point behavior |
+Legacy `models.toml` is read only as a migration fallback. New installs write JSON.
 
 ## Workflow
-
-Concord routes demands by size.
 
 | Tier | Typical scope | Flow |
 |---|---|---|
@@ -145,71 +128,40 @@ Decision points:
 
 | Point | Timing | Purpose |
 |---|---|---|
-| DP1 | Before planning | Confirm the interpreted demand |
-| DP2 | After final plan | Confirm design direction |
+| DP1 | After requirement confirmation | Confirm interpretation |
+| DP2 | After technical plan | Confirm design, boundaries, risks, and acceptance criteria |
 | DP3 | Before implementation | Confirm implementation readiness |
-| DP4 | During large implementation | Confirm each batch before continuing |
-
-Concord uses soft pauses in Codex. The workflow prompt requires the agent to stop, present the decision, and wait for the user's explicit approval before crossing a decision point.
+| DP4 | During L/XL batches | Confirm batch result and next scope |
 
 ## Project Files
 
-Installed plugin files:
+Workflow documents are generated under `docs/concord/` in the target project:
 
 ```text
-~/.codex/
-  agents/
-  skills/
-  commands/
-  references/
-  usr/
-  concord/models.toml
-  config.toml
+docs/concord/
+  CONCORD.md
+  0001_batch-import-users_L/
+    batch-import-users.md
+    00需求/
+    01技术方案/
+    02计划审核/
+    03实施/
+    04代码审核/
+    05总结/
 ```
 
-Repository structure:
+The current design documents live under `docs/设计文档/`.
 
-```text
-concord/
-  .codex-plugin/plugin.json
-  agents/
-  commands/
-  skills/
-  references/
-  scripts/
-  tests/
-  usr/
-  docs/
-```
+## External Projects
 
-Project workflow documents are generated under the target project's `docs/concord/` tree.
+External projects are project-level context:
 
-## Review Standards
-
-The built-in review standard is `references/review-standards.md`.
-
-User-maintained standards live under `~/.codex/usr/review-standards/`. The team-level file is:
-
-```text
-~/.codex/usr/review-standards/_team.md
-```
-
-Project-specific standards live at:
-
-```text
-.concord/review-standards.md
-```
-
-Precedence:
-
-```text
-team standard + project standard when present
-team standard + global/default standard otherwise
-```
+- `docs/concord/CONCORD.md` stores names, keys, types, and purposes only.
+- `.concord/links.local.json` stores local paths and does not enter git.
+- `~/.codex/concord/links.json` is an optional personal fallback.
+- `concord link scan` walks upward from the current project and inspects each ancestor's direct children.
 
 ## Verification
-
-Recommended checks after changes:
 
 ```bash
 python -m unittest
