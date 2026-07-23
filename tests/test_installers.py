@@ -33,6 +33,7 @@ class InstallerDryRunTests(unittest.TestCase):
 
         self.assertEqual(0, result.returncode, result.stderr + result.stdout)
         self.assertIn(".codex", result.stdout)
+        self.assertIn("config.json", result.stdout)
 
     def test_bash_dry_run_targets_codex_home(self):
         bash = shutil.which("bash")
@@ -50,10 +51,15 @@ class InstallerDryRunTests(unittest.TestCase):
         )
 
         combined_output = (result.stderr + result.stdout).replace("\x00", "")
-        if result.returncode != 0 and ("wsl.exe" in combined_output or "Windows" in combined_output):
+        if result.returncode != 0 and (
+            "wsl.exe" in combined_output
+            or "Windows" in combined_output
+            or "No such file or directory" in combined_output
+        ):
             self.skipTest("bash is present but WSL is not configured")
         self.assertEqual(0, result.returncode, result.stderr + result.stdout)
         self.assertIn(".codex", result.stdout)
+        self.assertIn("config.json", result.stdout)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,8 @@ Use `concord <subcommand> [arguments]`. No subcommand starts or continues the fo
 | `concord continue` | Continue current focus |
 | `concord list` | List requirements |
 | `concord focus <seq\|GUID\|name>` | Switch focus |
+| `concord config` | Show project Concord config |
+| `concord config language <cn\|en>` | Set generated document language |
 | `concord review` | Run read-only code review |
 | `concord summary` | Generate a requirement summary |
 | `concord rollback <phase>` | Reopen or roll back a phase |
@@ -49,6 +51,29 @@ Use `concord <subcommand> [arguments]`. No subcommand starts or continues the fo
 | `concord decision-test` | Development: test decision pauses |
 
 User-facing subcommands accept strict commands, structured blocks such as JSON, and natural language when the intent is clear.
+
+## Document Language
+
+Concord writes workflow documents in Chinese by default.
+
+Project language config lives in:
+
+```text
+.concord/config.json
+```
+
+Default:
+
+```json
+{
+  "version": 1,
+  "language": "cn"
+}
+```
+
+Use `concord config language cn` for Chinese or `concord config language en` for English. Natural language requests such as "文档都用中文" should be treated as the same setting command when clear.
+
+The language setting applies to generated requirement documents, technical plans, review notes, implementation notes, test plans, acceptance criteria, code review reports, and summaries. Fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, paths, commands, and code identifiers stay unchanged.
 
 ## Install
 
@@ -74,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash scripts/install.sh --dry-run
 ```
 
-The installer copies Concord files into `~/.codex/`, removes legacy split entrypoints, creates `~/.codex/concord/models.json` if missing, and ensures `~/.codex/config.toml` contains:
+The installer copies Concord files into `~/.codex/`, removes legacy split entrypoints, creates `~/.codex/concord/models.json` and `~/.codex/concord/config.json` if missing, and ensures `~/.codex/config.toml` contains:
 
 ```toml
 [features]

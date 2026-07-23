@@ -23,6 +23,7 @@ The installer removes legacy split entrypoints from older installs, creates this
 
 ```text
 ~/.codex/concord/models.json
+~/.codex/concord/config.json
 ```
 
 and ensures this feature flag exists in `~/.codex/config.toml`:
@@ -32,7 +33,7 @@ and ensures this feature flag exists in `~/.codex/config.toml`:
 multi_agent = true
 ```
 
-If `config.toml` already exists, the installer creates a timestamped backup before editing it. If `models.json` already exists, the installer keeps it.
+If `config.toml` already exists, the installer creates a timestamped backup before editing it. If `models.json` or `config.json` already exists, the installer keeps it.
 
 ## PowerShell Install
 
@@ -81,6 +82,7 @@ cp -R references "$HOME/.codex/"
 cp -R usr "$HOME/.codex/"
 mkdir -p "$HOME/.codex/concord"
 test -f "$HOME/.codex/concord/models.json" || cp references/codex-model-routing.json "$HOME/.codex/concord/models.json"
+test -f "$HOME/.codex/concord/config.json" || cp references/concord-config.json "$HOME/.codex/concord/config.json"
 python scripts/codex_installer_config.py "$HOME/.codex/config.toml"
 ```
 
@@ -96,6 +98,7 @@ User override path:
 
 ```text
 ~/.codex/concord/models.json
+~/.codex/concord/config.json
 ```
 
 Edit the user override file or use `concord model apply` to map each role directly to `model` and optional `reasoning_effort`.
@@ -119,7 +122,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 
 ## Upgrade
 
-Run the installer again. Concord overwrites installed plugin files with the repository version, removes legacy split entrypoints, preserves existing `~/.codex/concord/models.json`, and keeps user-maintained files under `~/.codex/usr/`.
+Run the installer again. Concord overwrites installed plugin files with the repository version, removes legacy split entrypoints, preserves existing `~/.codex/concord/models.json` and `~/.codex/concord/config.json`, and keeps user-maintained files under `~/.codex/usr/`.
 
 ## Uninstall
 
@@ -136,4 +139,4 @@ rm -rf "$HOME/.codex/skills/install-concord"
 rm -f "$HOME/.codex/commands/concord.md"
 ```
 
-Keep `~/.codex/usr/` and `~/.codex/concord/models.json` unless you intentionally want to remove user-maintained configuration.
+Keep `~/.codex/usr/`, `~/.codex/concord/models.json`, and `~/.codex/concord/config.json` unless you intentionally want to remove user-maintained configuration.

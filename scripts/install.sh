@@ -11,6 +11,7 @@ CONCORD_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CODEX_HOME="${HOME}/.codex"
 MODELS_DIR="${CODEX_HOME}/concord"
 MODELS_FILE="${MODELS_DIR}/models.json"
+CONCORD_CONFIG_FILE="${MODELS_DIR}/config.json"
 CONFIG_FILE="${CODEX_HOME}/config.toml"
 
 run_or_echo() {
@@ -143,15 +144,24 @@ echo "[2/4] Remove legacy split entrypoints..."
 remove_legacy_entrypoints
 
 echo ""
-echo "[3/4] Install default model routing..."
+echo "[3/4] Install default Concord configuration..."
 run_or_echo mkdir -p "$MODELS_DIR"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "  [DRY] create ${MODELS_FILE} if missing"
+  echo "  [DRY] create ${CONCORD_CONFIG_FILE} if missing"
 elif [ -f "$MODELS_FILE" ]; then
   echo "  [KEEP] ${MODELS_FILE}"
 else
   cp "${CONCORD_ROOT}/references/codex-model-routing.json" "$MODELS_FILE"
   echo "  [OK] model routing -> ${MODELS_FILE}"
+fi
+if [ "$DRY_RUN" -eq 0 ]; then
+  if [ -f "$CONCORD_CONFIG_FILE" ]; then
+    echo "  [KEEP] ${CONCORD_CONFIG_FILE}"
+  else
+    cp "${CONCORD_ROOT}/references/concord-config.json" "$CONCORD_CONFIG_FILE"
+    echo "  [OK] Concord config -> ${CONCORD_CONFIG_FILE}"
+  fi
 fi
 
 echo ""

@@ -1,5 +1,18 @@
 # Concord 工作流指南
 
+## 文档语言
+
+Concord 读取 `.concord/config.json` 决定生成文档语言。缺失时创建默认配置：
+
+```json
+{
+  "version": 1,
+  "language": "cn"
+}
+```
+
+默认 `cn` 表示所有生成的需求文档、技术方案、审核记录、实施记录、测试计划、验收标准、代码审核报告和总结都写中文。只有显式设置为 `en` 时才写英文。固定协议 token 不翻译。
+
 Concord 是 Codex-only 多 agent 工作流。主会话负责维护状态、控制决策点，并按角色模型路由 spawn 专门 agent。
 
 ## 单入口

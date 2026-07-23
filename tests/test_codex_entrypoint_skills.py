@@ -37,6 +37,8 @@ class CodexEntrypointSkillTests(unittest.TestCase):
             "concord new",
             "concord list",
             "concord focus",
+            "concord config",
+            "concord config language",
             "concord review",
             "concord summary",
             "concord rollback",
@@ -47,6 +49,13 @@ class CodexEntrypointSkillTests(unittest.TestCase):
             "concord decision-test",
         ):
             self.assertIn(subcommand, text)
+
+    def test_concord_dispatcher_requires_configured_document_language(self):
+        text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+
+        self.assertIn(".concord/config.json", text)
+        self.assertIn('"language": "cn"', text)
+        self.assertIn("All generated workflow documents must follow", text)
 
 
 if __name__ == "__main__":

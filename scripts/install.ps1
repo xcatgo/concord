@@ -10,6 +10,7 @@ $ConcordRoot = Resolve-Path (Join-Path $ScriptDir "..")
 $CodexHome = Join-Path $HOME ".codex"
 $ModelsDir = Join-Path $CodexHome "concord"
 $ModelsFile = Join-Path $ModelsDir "models.json"
+$ConcordConfigFile = Join-Path $ModelsDir "config.json"
 $ConfigFile = Join-Path $CodexHome "config.toml"
 
 function Write-Step($Message) {
@@ -137,15 +138,24 @@ Copy-ConcordTree (Join-Path $ConcordRoot "usr")        (Join-Path $CodexHome "us
 Write-Step "[2/4] Remove legacy split entrypoints..."
 Remove-LegacyEntrypoints
 
-Write-Step "[3/4] Install default model routing..."
+Write-Step "[3/4] Install default Concord configuration..."
 Ensure-Directory $ModelsDir
 if ($DryRun) {
   Write-Host "  [DRY] create $ModelsFile if missing"
+  Write-Host "  [DRY] create $ConcordConfigFile if missing"
 } elseif (Test-Path -LiteralPath $ModelsFile -PathType Leaf) {
   Write-Host "  [KEEP] $ModelsFile"
 } else {
   Copy-Item -LiteralPath (Join-Path $ConcordRoot "references\codex-model-routing.json") -Destination $ModelsFile
   Write-Host "  [OK] model routing -> $ModelsFile"
+}
+if (-not $DryRun) {
+  if (Test-Path -LiteralPath $ConcordConfigFile -PathType Leaf) {
+    Write-Host "  [KEEP] $ConcordConfigFile"
+  } else {
+    Copy-Item -LiteralPath (Join-Path $ConcordRoot "references\concord-config.json") -Destination $ConcordConfigFile
+    Write-Host "  [OK] Concord config -> $ConcordConfigFile"
+  }
 }
 
 Write-Step "[4/4] Enable Codex multi-agent support..."

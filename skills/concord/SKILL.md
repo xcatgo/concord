@@ -32,6 +32,8 @@ If the user clearly says apply/write/update, validate and perform the change. If
 | `concord continue` | Continue the focused requirement. |
 | `concord list` | List requirements from `.concord/state.md` and `docs/concord/CONCORD.md`. |
 | `concord focus <seq\|GUID\|name>` | Switch the focused requirement. |
+| `concord config` | Show project Concord configuration from `.concord/config.json`. |
+| `concord config language <cn\|en>` | Set generated workflow document language; `cn` is the default. |
 | `concord review` | Spawn or act as `code-reviewer` for the current diff/requirement. |
 | `concord summary` | Spawn or act as `summarizer` for the focused requirement. |
 | `concord rollback <phase>` | Reopen or roll back the focused requirement to a previous phase. |
@@ -68,19 +70,40 @@ Write behavior:
 4. Write the new JSON.
 5. Show final role -> model mapping.
 
+## Project Config
+
+Project configuration lives at `.concord/config.json` and enters git. If it is missing, create it with:
+
+```json
+{
+  "version": 1,
+  "language": "cn"
+}
+```
+
+Supported language values:
+
+- `cn`: Chinese. This is the default.
+- `en`: English.
+
+`concord config` prints the active project config. `concord config language <cn|en>` updates `.concord/config.json`. Clear natural language such as "把 Concord 文档语言改成中文" or "Concord use English documents" should be interpreted as the same command; ambiguous wording must preview and wait for confirmation.
+
+All generated workflow documents must follow `.concord/config.json`. This includes requirement documents, technical plans, review notes, implementation notes, test plans, acceptance criteria, code review reports, and summaries. With the default `language: cn`, generated document names, headings, and body text must be Chinese except fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, file paths, commands, and code identifiers.
+
 ## Workflow
 
-1. If the project is not initialized, create `.concord/project.md`, `.concord/state.md`, and `docs/concord/CONCORD.md`.
+1. If the project is not initialized, create `.concord/project.md`, `.concord/state.md`, `.concord/config.json`, and `docs/concord/CONCORD.md`.
 2. Read `.concord/state.md` and identify the focused requirement.
-3. For a new request, classify it as S/M/L/XL and create requirement metadata under `docs/concord/<seq>_<name>_<S/M/L/XL>/`.
-4. Resolve role models through `~/.codex/concord/models.json`, with legacy `models.toml` fallback.
-5. Use Codex multi-agent support for Concord roles:
+3. Read `.concord/config.json`; if missing, create the default Chinese config.
+4. For a new request, classify it as S/M/L/XL and create requirement metadata under `docs/concord/<seq>_<name>_<S/M/L/XL>/` using the configured document language.
+5. Resolve role models through `~/.codex/concord/models.json`, with legacy `models.toml` fallback.
+6. Use Codex multi-agent support for Concord roles:
    - `planner`
    - `plan-reviewer`
    - `implementer`
    - `code-reviewer`
    - `summarizer`
-6. For M/L/XL work, stop at DP1/DP2/DP3/DP4 and wait for explicit user confirmation.
-7. Update `.concord/state.md` and the focused requirement metadata document named `<name>.md` after each phase.
+7. For M/L/XL work, stop at DP1/DP2/DP3/DP4 and wait for explicit user confirmation.
+8. Update `.concord/state.md` and the focused requirement metadata document named `<name>.md` after each phase.
 
 Do not run the full lifecycle in one pass. Stop whenever user confirmation is required.

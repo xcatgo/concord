@@ -31,6 +31,8 @@ Concord 是一个面向 Codex 的多 agent 需求管理工作流插件，用来�
 | `concord continue` | 继续当前 focus |
 | `concord list` | 查看需求列表 |
 | `concord focus <序号\|GUID\|名称>` | 切换 focus |
+| `concord config` | 查看项目级 Concord 配置 |
+| `concord config language <cn\|en>` | 设置生成文档语言 |
 | `concord review` | 执行只读代码审核 |
 | `concord summary` | 生成需求总结 |
 | `concord rollback <阶段>` | 回退或重开阶段 |
@@ -49,6 +51,29 @@ Concord 是一个面向 Codex 的多 agent 需求管理工作流插件，用来�
 | `concord decision-test` | 开发命令：测试决策点停顿 |
 
 用户常用子命令支持三种输入：严格子命令、JSON/表格等结构化块、自然语言。自然语言不明确时，Concord 应先展示理解结果并等待确认。
+
+## 文档语言
+
+Concord 默认把工作流文档写成中文。
+
+项目级语言配置在：
+
+```text
+.concord/config.json
+```
+
+默认内容：
+
+```json
+{
+  "version": 1,
+  "language": "cn"
+}
+```
+
+使用 `concord config language cn` 切换到中文，使用 `concord config language en` 切换到英文。像“文档都用中文”“Concord 文档改成英文”这类明确自然语言，也按同一个配置命令处理。
+
+这个配置影响 Concord 生成的需求文档、技术方案、审核记录、实施记录、测试计划、验收标准、代码审核报告和总结。固定协议 token 保持原样，例如 `S/M/L/XL`、`GUID`、`DP1`、角色名、路径、命令和代码标识符。
 
 ## 安装
 
@@ -74,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash scripts/install.sh --dry-run
 ```
 
-安装脚本会把 Concord 文件复制到 `~/.codex/`，清理旧的分散入口，缺失时创建 `~/.codex/concord/models.json`，并确保 `~/.codex/config.toml` 包含：
+安装脚本会把 Concord 文件复制到 `~/.codex/`，清理旧的分散入口，缺失时创建 `~/.codex/concord/models.json` 和 `~/.codex/concord/config.json`，并确保 `~/.codex/config.toml` 包含：
 
 ```toml
 [features]
