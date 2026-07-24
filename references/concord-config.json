@@ -2,6 +2,9 @@
   "version": 1,
   "language": "cn",
   "assurance": {
-    "mode": "auto"
+    "mode": "auto",
+    "strict_paths": [],
+    "strict_keywords": [],
+    "light_max_tier": "M"
   }
 }

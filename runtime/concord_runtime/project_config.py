@@ -66,12 +66,31 @@ def _validate_shared_config(config: Mapping[str, Any], source: Path) -> None:
         raise ValueError(f"language in {source} must be cn or en")
     assurance = config.get("assurance")
     if assurance is not None:
+        if not isinstance(assurance, dict):
+            raise ValueError(f"assurance in {source} must be an object")
+        unknown = set(assurance) - {
+            "mode", "strict_paths", "strict_keywords", "light_max_tier",
+        }
+        if unknown:
+            fields = ", ".join(sorted(unknown))
+            raise ValueError(f"unsupported assurance fields in {source}: {fields}")
+        if assurance.get("mode") not in {"auto", "light", "strict"}:
+            raise ValueError(f"assurance.mode in {source} must be auto, light, or strict")
+        strict_paths = assurance.get("strict_paths", [])
         if (
-            not isinstance(assurance, dict)
-            or set(assurance) != {"mode"}
-            or assurance.get("mode") not in {"auto", "light", "strict"}
+            not isinstance(strict_paths, list)
+            or any(not isinstance(value, str) or not value for value in strict_paths)
         ):
-            raise ValueError(f"assurance in {source} must be an object with mode auto, light, or strict")
+            raise ValueError(f"assurance.strict_paths in {source} must be a list of non-empty strings")
+        strict_keywords = assurance.get("strict_keywords", [])
+        if (
+            not isinstance(strict_keywords, list)
+            or any(not isinstance(value, str) or not value for value in strict_keywords)
+        ):
+            raise ValueError(f"assurance.strict_keywords in {source} must be a list of non-empty strings")
+        light_max_tier = assurance.get("light_max_tier")
+        if light_max_tier is not None and light_max_tier not in {"S", "M", "L"}:
+            raise ValueError(f"assurance.light_max_tier in {source} must be S, M, or L")
 
 
 def _atomic_write_json(path: Path, value: Mapping[str, Any]) -> None:

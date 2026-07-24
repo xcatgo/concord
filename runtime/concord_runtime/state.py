@@ -7,6 +7,7 @@ import os
 import re
 import time
 import uuid
+from fnmatch import fnmatchcase
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -119,6 +120,7 @@ LOCK_FIELDS = {
 ASSURANCE_MODES = {"light", "strict"}
 ASSURANCE_SOURCES = {"auto", "user", "config"}
 CONFIGURED_ASSURANCE_MODES = {"auto", "light", "strict"}
+TIER_ORDER = {"S": 0, "M": 1, "L": 2, "XL": 3}
 HARD_RISK_TERMS = {
     "安全",
     "权限",
@@ -877,12 +879,50 @@ def _context_terms(context: dict[str, Any]) -> str:
     return "\n".join(values).lower()
 
 
+def _context_list(context: dict[str, Any], key: str) -> list[str]:
+    value = context.get(key, [])
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
+        raise ValueError(f"{key} must be a list of non-empty strings")
+    return value
+
+
+def _light_max_tier_hit(item: dict[str, Any], context: dict[str, Any]) -> str | None:
+    light_max_tier = context.get("light_max_tier")
+    if light_max_tier is None or light_max_tier == "":
+        return None
+    if light_max_tier not in {"S", "M", "L"}:
+        raise ValueError("light_max_tier must be S, M, or L")
+    if TIER_ORDER[item["tier"]] > TIER_ORDER[light_max_tier]:
+        return f"light_max_tier {light_max_tier}"
+    return None
+
+
+def _strict_path_hits(context: dict[str, Any]) -> list[str]:
+    patterns = _context_list(context, "strict_paths")
+    paths = _context_list(context, "affected_paths")
+    hits: list[str] = []
+    for path in paths:
+        normalized = path.replace("\\", "/")
+        for pattern in patterns:
+            if fnmatchcase(normalized, pattern.replace("\\", "/")):
+                hits.append(f"strict_paths {pattern}")
+    return hits
+
+
 def _risk_hits(item: dict[str, Any], context: dict[str, Any]) -> list[str]:
     hits: list[str] = []
     if item["tier"] in {"L", "XL"}:
         hits.append(f"tier {item['tier']}")
+    light_max_hit = _light_max_tier_hit(item, context)
+    if light_max_hit:
+        hits.append(light_max_hit)
+    hits.extend(_strict_path_hits(context))
     terms = _context_terms(context)
-    for term in sorted(HARD_RISK_TERMS, key=len, reverse=True):
+    strict_keywords = _context_list(context, "strict_keywords")
+    risk_terms = set(HARD_RISK_TERMS) | set(strict_keywords)
+    for term in sorted(risk_terms, key=len, reverse=True):
         if term.lower() in terms:
             hits.append(term)
     return hits

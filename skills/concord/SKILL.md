@@ -75,7 +75,10 @@ Do not create an additional project metadata file. `docs/concord/CONCORD.md` is 
   "version": 1,
   "language": "cn",
   "assurance": {
-    "mode": "auto"
+    "mode": "auto",
+    "strict_paths": [],
+    "strict_keywords": [],
+    "light_max_tier": "M"
   }
 }
 ```
@@ -92,6 +95,8 @@ python <runtime> config write <project-root> --input <merged-config.json>
 All generated workflow documents must follow the merged language setting. Keep fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, paths, commands, and code identifiers unchanged.
 
 `assurance.mode` controls the default workflow assurance strength. `auto` is the normal setting. `light` keeps review and reporting lean for low-risk work. `strict` increases review and evidence gates for high-risk work. This setting is shared team configuration and must not be written to `config.local.json`.
+
+Team assurance policy may also define `strict_paths`, `strict_keywords`, and `light_max_tier`. These are shared hard constraints: local config must not override them. If `state assurance decide` receives matching paths, custom keywords, or a tier above `light_max_tier`, it must upgrade to `strict` even when the user requested `light`.
 
 ## State Authority
 

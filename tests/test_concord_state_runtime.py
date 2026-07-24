@@ -314,6 +314,57 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         self.assertEqual("auto", assurance["source"])
         self.assertIn("用户请求轻量", assurance["reason"])
 
+    def test_assurance_decide_applies_team_policy(self):
+        guid, _ = self._write_requirement("M")
+
+        strict_path = self.runtime.decide_assurance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            context={
+                "configured_mode": "auto",
+                "strict_paths": ["auth/**"],
+                "requirement_text": "调整登录提示",
+                "affected_paths": ["auth/login.py"],
+                "keywords": [],
+            },
+        )
+        assurance = strict_path["requirements"][0]["assurance"]
+        self.assertEqual("strict", assurance["mode"])
+        self.assertIn("strict_paths", assurance["reason"])
+
+        light_max = self.runtime.decide_assurance(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            context={
+                "configured_mode": "auto",
+                "light_max_tier": "S",
+                "requirement_text": "低风险 M 级功能",
+                "affected_paths": ["ui/form.tsx"],
+                "keywords": [],
+            },
+        )
+        assurance = light_max["requirements"][0]["assurance"]
+        self.assertEqual("strict", assurance["mode"])
+        self.assertIn("light_max_tier", assurance["reason"])
+
+        custom_keyword = self.runtime.decide_assurance(
+            self.state_path,
+            guid,
+            expected_revision=3,
+            context={
+                "configured_mode": "auto",
+                "strict_keywords": ["风控"],
+                "requirement_text": "新增风控提示",
+                "affected_paths": ["ui/risk.tsx"],
+                "keywords": [],
+            },
+        )
+        assurance = custom_keyword["requirements"][0]["assurance"]
+        self.assertEqual("strict", assurance["mode"])
+        self.assertIn("风控", assurance["reason"])
+
     def test_assurance_set_requires_operation_access(self):
         guid, _ = self._write_requirement("M")
         locked = self.runtime.acquire_lock(

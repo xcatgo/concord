@@ -81,6 +81,8 @@ events: []
 
 `state next-action` 返回当前需求的 `assurance` 以及 `assurance_policy`。`assurance_policy` 包含 `report_style`、`reviewer_pool`、`plan_review_required` 和 `dp4_batches`，主会话用它决定汇报密度和 reviewer pool 展开方式。
 
+团队配置可通过 `strict_paths`、`strict_keywords` 和 `light_max_tier` 影响 `state assurance decide`。这些策略来自共享配置，命中后必须升级为 `strict`，不得被本机配置或用户轻量请求覆盖。
+
 ## Pending
 
 `pending.type` 支持：

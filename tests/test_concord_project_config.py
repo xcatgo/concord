@@ -128,12 +128,24 @@ class ConcordProjectConfigTests(unittest.TestCase):
     def test_load_accepts_shared_assurance_mode(self):
         self.write_json(
             "config.json",
-            {"version": 1, "language": "cn", "assurance": {"mode": "strict"}},
+            {
+                "version": 1,
+                "language": "cn",
+                "assurance": {
+                    "mode": "strict",
+                    "strict_paths": ["auth/**", "migrations/**"],
+                    "strict_keywords": ["权限", "账务"],
+                    "light_max_tier": "M",
+                },
+            },
         )
 
         config = self.runtime.load_project_config(self.root)
 
-        self.assertEqual({"mode": "strict"}, config["assurance"])
+        self.assertEqual("strict", config["assurance"]["mode"])
+        self.assertEqual(["auth/**", "migrations/**"], config["assurance"]["strict_paths"])
+        self.assertEqual(["权限", "账务"], config["assurance"]["strict_keywords"])
+        self.assertEqual("M", config["assurance"]["light_max_tier"])
 
     def test_load_rejects_invalid_shared_config(self):
         invalid_configs = [
@@ -143,6 +155,10 @@ class ConcordProjectConfigTests(unittest.TestCase):
             {"version": 1, "language": "cn", "assurance": {}},
             {"version": 1, "language": "cn", "assurance": {"mode": "fast"}},
             {"version": 1, "language": "cn", "assurance": "strict"},
+            {"version": 1, "language": "cn", "assurance": {"mode": "auto", "strict_paths": [""]}},
+            {"version": 1, "language": "cn", "assurance": {"mode": "auto", "strict_paths": "auth/**"}},
+            {"version": 1, "language": "cn", "assurance": {"mode": "auto", "strict_keywords": [1]}},
+            {"version": 1, "language": "cn", "assurance": {"mode": "auto", "light_max_tier": "XL"}},
         ]
         for config in invalid_configs:
             with self.subTest(config=config):
