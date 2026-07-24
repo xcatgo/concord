@@ -314,6 +314,36 @@ service_tier = "priority"
         self.assertTrue(all(item["agent_type"] == "code-reviewer" for item in requests))
         self.assertEqual("code-a", request["model"])
 
+    def test_build_spawn_requests_for_assurance_trims_reviewer_pool_in_light_mode(self):
+        router = load_router()
+        routing = router.normalize_json_routing(self.reviewer_pool_routing())
+
+        light = router.build_spawn_requests_for_assurance(
+            "code-reviewer",
+            "Review the diff.",
+            "light",
+            available_agent_types={"code-reviewer", "default"},
+            routing=routing,
+        )
+        strict = router.build_spawn_requests_for_assurance(
+            "code-reviewer",
+            "Review the diff.",
+            "strict",
+            available_agent_types={"code-reviewer", "default"},
+            routing=routing,
+        )
+        implementer = router.build_spawn_requests_for_assurance(
+            "implementer",
+            "Implement it.",
+            "strict",
+            available_agent_types={"implementer", "default"},
+            routing=routing,
+        )
+
+        self.assertEqual(["code-a"], [item["model"] for item in light])
+        self.assertEqual(["code-a", "code-b"], [item["model"] for item in strict])
+        self.assertEqual(1, len(implementer))
+
     def test_model_cli_outputs_plural_keys_for_reviewer_pools(self):
         router = load_runtime_model_routing()
         routing = router.normalize_json_routing(self.reviewer_pool_routing())

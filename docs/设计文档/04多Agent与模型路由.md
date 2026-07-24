@@ -48,6 +48,8 @@ planner -> plan-reviewer -> implementer -> code-reviewer -> summarizer
 
 并行 agent 只有在任务互不依赖、写范围不重叠且状态仍由单一主会话串行提交时才可使用。全项目 operation lock 默认阻止生命周期角色并行推进。
 
+多模型审核默认只在高保障模式或显式模型数组配置时启用。轻量模式保持单 reviewer，以控制 token 消耗和等待时间。
+
 ## Reviewer 纪律
 
 `code-reviewer` 只读代码、diff、测试结果、Concord 文档和已解析外部源码，按严重度返回可定位 findings。它不能修改文件、提交代码或写状态。主会话负责记录 event 并决定回到 implementer 修复还是进入总结。

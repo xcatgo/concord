@@ -43,6 +43,7 @@ class ConcordProjectConfigTests(unittest.TestCase):
         config = {
             "version": 1,
             "language": "en",
+            "assurance": {"mode": "auto"},
             "workspace_root": "C:/work",
             "links": {
                 "api": {
@@ -56,7 +57,7 @@ class ConcordProjectConfigTests(unittest.TestCase):
         written = self.runtime.write_project_config(self.root, config)
 
         self.assertEqual(
-            {"version": 1, "language": "en"},
+            {"version": 1, "language": "en", "assurance": {"mode": "auto"}},
             self.read_json("config.json"),
         )
         self.assertEqual(
@@ -124,11 +125,24 @@ class ConcordProjectConfigTests(unittest.TestCase):
 
         self.assertEqual({"version": 1, "language": "cn"}, config)
 
+    def test_load_accepts_shared_assurance_mode(self):
+        self.write_json(
+            "config.json",
+            {"version": 1, "language": "cn", "assurance": {"mode": "strict"}},
+        )
+
+        config = self.runtime.load_project_config(self.root)
+
+        self.assertEqual({"mode": "strict"}, config["assurance"])
+
     def test_load_rejects_invalid_shared_config(self):
         invalid_configs = [
             {"version": 2, "language": "cn"},
             {"version": 1, "language": "xx"},
             {"version": 1, "language": "cn", "unknown": True},
+            {"version": 1, "language": "cn", "assurance": {}},
+            {"version": 1, "language": "cn", "assurance": {"mode": "fast"}},
+            {"version": 1, "language": "cn", "assurance": "strict"},
         ]
         for config in invalid_configs:
             with self.subTest(config=config):
@@ -149,10 +163,14 @@ class ConcordProjectConfigTests(unittest.TestCase):
     def test_write_without_machine_values_does_not_create_local_config(self):
         self.runtime.write_project_config(
             self.root,
-            {"version": 1, "language": "cn"},
+            {"version": 1, "language": "cn", "assurance": {"mode": "light"}},
         )
 
         self.assertFalse((self.root / ".concord" / "config.local.json").exists())
+        self.assertEqual(
+            {"version": 1, "language": "cn", "assurance": {"mode": "light"}},
+            self.read_json("config.json"),
+        )
 
     def test_load_migrates_valid_legacy_links_when_local_config_is_missing(self):
         self.write_json("config.json", {"version": 1, "language": "cn"})

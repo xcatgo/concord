@@ -26,6 +26,10 @@ requirements:
     tier: L
     phase: TECHNICAL_PLAN
     directory: docs/concord/0001_批量导入用户_L
+    assurance:
+      mode: strict
+      source: auto
+      reason: "涉及权限与数据一致性"
     pending: null
     created_at: 2026-07-24T10:00:00+08:00
     last_updated: 2026-07-24T10:30:00+08:00
@@ -52,6 +56,7 @@ events: []
 - `tier`：首次注册允许 `UNCLASSIFIED`，且此时只能处于 `REQUIREMENT_CLARIFICATION`；planner 分类后必须更新为 `S/M/L/XL`。
 - `phase`：当前 runtime 阶段。
 - `directory`：`docs/concord/<seq>_<name>_<tier>`；可随展示字段调整，不等同于身份。
+- `assurance`：当前需求实际保障级别；未判定时为 `null`。判定后包含 `mode`（`light/strict`）、`source`（`auto/user/config`）和简短 `reason`。
 - `pending`：等待用户决策、阻塞或回退信息；无待处理事项时为 `null`。
 - `review_gate`：代码审核通过门禁；保存全部预期/已完成 reviewer、审核 diff 指纹和时间。进入 `CODE_REVIEW` 时清空，只有 `state review record` 可写入 pass。
 - `created_at`、`last_updated`：ISO 8601 时间戳。
@@ -112,6 +117,8 @@ events: []
 python <runtime> state init .concord/state.md
 python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<seq>_<name>_UNCLASSIFIED"
 python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
+python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state read .concord/state.md
 python <runtime> state next-action .concord/state.md
 python <runtime> state lock acquire .concord/state.md <GUID> --expected-revision <REV> --owner main-session --role <ROLE> --command "<summary>"

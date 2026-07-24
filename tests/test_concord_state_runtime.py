@@ -70,6 +70,43 @@ class ConcordStateRuntimeTests(unittest.TestCase):
 
         self.assertIn("requirements:\n  - guid:", text)
         self.assertEqual("Demo", self.runtime.load_state(self.state_path)["requirements"][0]["name"])
+        self.assertIsNone(self.runtime.load_state(self.state_path)["requirements"][0]["assurance"])
+
+    def test_assurance_round_trip_and_next_action_projection(self):
+        guid, written = self._write_requirement("S")
+        written["requirements"][0]["assurance"] = {
+            "mode": "strict",
+            "source": "auto",
+            "reason": "涉及权限",
+        }
+        saved = self.runtime.write_state(self.state_path, written, expected_revision=1)
+
+        loaded = self.runtime.load_state(self.state_path)
+        action = self.runtime.next_action(loaded)
+        text = self.state_path.read_text(encoding="utf-8")
+
+        self.assertEqual(saved["requirements"][0]["assurance"], loaded["requirements"][0]["assurance"])
+        self.assertEqual(loaded["requirements"][0]["assurance"], action["assurance"])
+        self.assertIn("Assurance", text)
+        self.assertIn("strict", text)
+
+    def test_validation_rejects_invalid_assurance(self):
+        invalid_values = [
+            {"mode": "auto", "source": "auto", "reason": "not concrete"},
+            {"mode": "strict", "source": "planner", "reason": "bad source"},
+            {"mode": "light", "source": "user", "reason": ""},
+            {"mode": "light", "source": "user", "reason": "ok", "extra": True},
+            "strict",
+        ]
+        for assurance in invalid_values:
+            with self.subTest(assurance=assurance):
+                state = self.runtime.initial_state()
+                item = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
+                item["assurance"] = assurance
+                state["requirements"].append(item)
+                state["focus_requirement"] = item["guid"]
+                with self.assertRaises(ValueError):
+                    self.runtime.validate_state(state)
 
     def test_transition_rejects_revision_conflict(self):
         guid, _ = self._write_requirement("S")
@@ -214,6 +251,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
     def test_next_action_returns_spawn_wait_blocked_and_complete(self):
         guid, written = self._write_requirement("L")
         self.assertEqual("planner", self.runtime.next_action(written)["role"])
+        self.assertIn("assurance", self.runtime.next_action(written))
 
         waiting = self.runtime.set_pending(
             self.state_path,
@@ -222,6 +260,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
             pending={"type": "decision", "decision_point": "DP1", "question": "继续？"},
         )
         self.assertEqual("wait_user", self.runtime.next_action(waiting)["kind"])
+        self.assertIn("assurance", self.runtime.next_action(waiting))
 
         waiting["requirements"][0]["pending"] = None
         waiting["operation_lock"] = {
@@ -235,10 +274,73 @@ class ConcordStateRuntimeTests(unittest.TestCase):
             "expires_at": "2099-01-01T00:05:00+00:00",
         }
         self.assertEqual("blocked", self.runtime.next_action(waiting)["kind"])
+        self.assertIn("assurance", self.runtime.next_action(waiting))
 
         waiting["operation_lock"] = None
         waiting["requirements"][0]["phase"] = "ARCHIVED"
         self.assertEqual("complete", self.runtime.next_action(waiting)["kind"])
+        self.assertIn("assurance", self.runtime.next_action(waiting))
+
+    def test_assurance_decide_sets_light_or_strict_with_hard_risk_upgrade(self):
+        guid, _ = self._write_requirement("S")
+
+        decided = self.runtime.decide_assurance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            context={
+                "configured_mode": "auto",
+                "requirement_text": "调整按钮文案",
+                "affected_paths": ["ui/button.tsx"],
+                "keywords": [],
+            },
+        )
+        self.assertEqual("light", decided["requirements"][0]["assurance"]["mode"])
+
+        strict = self.runtime.decide_assurance(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            context={
+                "configured_mode": "auto",
+                "requested_mode": "light",
+                "requirement_text": "批量迁移用户数据并保持兼容旧版本",
+                "affected_paths": ["migrations/users.py"],
+                "keywords": ["迁移", "用户数据"],
+            },
+        )
+        assurance = strict["requirements"][0]["assurance"]
+        self.assertEqual("strict", assurance["mode"])
+        self.assertEqual("auto", assurance["source"])
+        self.assertIn("用户请求轻量", assurance["reason"])
+
+    def test_assurance_set_requires_operation_access(self):
+        guid, _ = self._write_requirement("M")
+        locked = self.runtime.acquire_lock(
+            self.state_path, 1, "main-session", "planner", guid, "classify"
+        )
+        operation_id = locked["operation_lock"]["id"]
+
+        with self.assertRaisesRegex(ValueError, "operation id"):
+            self.runtime.set_assurance(
+                self.state_path,
+                guid,
+                expected_revision=2,
+                mode="strict",
+                source="user",
+                reason="用户明确要求高保障",
+            )
+
+        updated = self.runtime.set_assurance(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            mode="strict",
+            source="user",
+            reason="用户明确要求高保障",
+            operation_id=operation_id,
+        )
+        self.assertEqual("strict", updated["requirements"][0]["assurance"]["mode"])
 
     def test_tier_paths_route_to_expected_agents_and_dp3(self):
         expectations = {

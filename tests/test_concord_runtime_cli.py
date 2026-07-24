@@ -71,6 +71,48 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         )
         self.assertEqual("L", classified["requirements"][0]["tier"])
 
+    def test_assurance_commands_decide_and_set_requirement_assurance(self):
+        self.run_cli("state", "init", self.state_path)
+        registered = json.loads(
+            self.run_cli(
+                "state", "requirement", "add", self.state_path,
+                "--expected-revision", "1", "--name", "Batch import",
+                "--tier", "S",
+                "--directory", "docs/concord/0001_Batch_import_S",
+            ).stdout
+        )
+        item = registered["requirements"][0]
+        context_path = Path(self.tmp.name) / "assurance-context.json"
+        context_path.write_text(
+            json.dumps(
+                {
+                    "configured_mode": "auto",
+                    "requested_mode": "light",
+                    "requirement_text": "批量迁移用户数据",
+                    "affected_paths": ["migrations/users.py"],
+                    "keywords": ["迁移"],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        decided = json.loads(
+            self.run_cli(
+                "state", "assurance", "decide", self.state_path, item["guid"],
+                "--expected-revision", "2", "--input", context_path,
+            ).stdout
+        )
+        self.assertEqual("strict", decided["requirements"][0]["assurance"]["mode"])
+
+        updated = json.loads(
+            self.run_cli(
+                "state", "assurance", "set", self.state_path, item["guid"],
+                "--expected-revision", "3", "--mode", "light",
+                "--source", "user", "--reason", "用户确认低风险轻量处理",
+            ).stdout
+        )
+        self.assertEqual("light", updated["requirements"][0]["assurance"]["mode"])
+
     def test_pending_event_and_lock_commands_round_trip(self):
         self.run_cli("state", "init", self.state_path)
         from runtime.concord_runtime import state
@@ -295,6 +337,7 @@ class ConcordRuntimeCliTests(unittest.TestCase):
                 {
                     "version": 1,
                     "language": "en",
+                    "assurance": {"mode": "auto"},
                     "workspace_root": "D:/work",
                     "links": loaded["links"],
                 }
@@ -304,7 +347,7 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         self.run_cli("config", "write", root, "--input", payload)
         shared = json.loads((concord / "config.json").read_text(encoding="utf-8"))
         local = json.loads((concord / "config.local.json").read_text(encoding="utf-8"))
-        self.assertEqual({"version": 1, "language": "en"}, shared)
+        self.assertEqual({"version": 1, "language": "en", "assurance": {"mode": "auto"}}, shared)
         self.assertEqual("D:/work", local["workspace_root"])
 
 

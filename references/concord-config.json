@@ -1,4 +1,7 @@
 {
   "version": 1,
-  "language": "cn"
+  "language": "cn",
+  "assurance": {
+    "mode": "auto"
+  }
 }

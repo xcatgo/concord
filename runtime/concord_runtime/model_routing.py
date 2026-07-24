@@ -288,6 +288,21 @@ def build_spawn_requests(
     return requests
 
 
+def build_spawn_requests_for_assurance(
+    role: str,
+    task: str,
+    assurance_mode: str | None,
+    available_agent_types: set[str] | list[str] | tuple[str, ...] | None = None,
+    routing: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    requests = build_spawn_requests(role, task, available_agent_types, routing)
+    if role not in REVIEW_POOL_ROLES:
+        return requests[:1]
+    if assurance_mode == "strict":
+        return requests
+    return requests[:1]
+
+
 def build_spawn_request(
     role: str,
     task: str,

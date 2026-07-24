@@ -14,7 +14,7 @@ from typing import Any, Mapping
 
 LOCAL_KEYS = frozenset({"workspace_root", "links"})
 LOCAL_SCHEMA_KEYS = LOCAL_KEYS | {"version"}
-SHARED_SCHEMA_KEYS = frozenset({"version", "language"})
+SHARED_SCHEMA_KEYS = frozenset({"version", "language", "assurance"})
 
 
 def _read_json_object(path: Path) -> dict[str, Any]:
@@ -64,6 +64,14 @@ def _validate_shared_config(config: Mapping[str, Any], source: Path) -> None:
         raise ValueError(f"unsupported shared config version in {source}")
     if config.get("language") not in {"cn", "en"}:
         raise ValueError(f"language in {source} must be cn or en")
+    assurance = config.get("assurance")
+    if assurance is not None:
+        if (
+            not isinstance(assurance, dict)
+            or set(assurance) != {"mode"}
+            or assurance.get("mode") not in {"auto", "light", "strict"}
+        ):
+            raise ValueError(f"assurance in {source} must be an object with mode auto, light, or strict")
 
 
 def _atomic_write_json(path: Path, value: Mapping[str, Any]) -> None:

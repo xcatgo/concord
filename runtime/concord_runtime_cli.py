@@ -10,6 +10,11 @@ from pathlib import Path
 
 from concord_runtime import git_commit, model_routing, project_config, review, state
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
+
 
 def _print(payload: object) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -98,6 +103,23 @@ def main(argv: list[str]) -> int:
     requirement_tier.add_argument("--tier", choices=("S", "M", "L", "XL"), required=True)
     requirement_tier.add_argument("--directory", required=True)
     requirement_tier.add_argument("--operation-id")
+
+    assurance_parser = state_sub.add_parser("assurance")
+    assurance_sub = assurance_parser.add_subparsers(dest="assurance_command")
+    assurance_decide = assurance_sub.add_parser("decide")
+    assurance_decide.add_argument("path")
+    assurance_decide.add_argument("guid")
+    assurance_decide.add_argument("--expected-revision", type=int, required=True)
+    assurance_decide.add_argument("--input", required=True)
+    assurance_decide.add_argument("--operation-id")
+    assurance_set = assurance_sub.add_parser("set")
+    assurance_set.add_argument("path")
+    assurance_set.add_argument("guid")
+    assurance_set.add_argument("--expected-revision", type=int, required=True)
+    assurance_set.add_argument("--mode", choices=("light", "strict"), required=True)
+    assurance_set.add_argument("--source", choices=("auto", "user", "config"), required=True)
+    assurance_set.add_argument("--reason", required=True)
+    assurance_set.add_argument("--operation-id")
 
     state_review_parser = state_sub.add_parser("review")
     state_review_sub = state_review_parser.add_subparsers(dest="state_review_command")
@@ -253,6 +275,23 @@ def main(argv: list[str]) -> int:
                 state.set_requirement_tier(
                     Path(args.path), args.guid, args.tier, args.directory, args.expected_revision,
                     args.operation_id,
+                )
+            )
+            return 0
+        if args.state_command == "assurance" and args.assurance_command == "decide":
+            context = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            _print(
+                state.decide_assurance(
+                    Path(args.path), args.guid, args.expected_revision, context,
+                    args.operation_id,
+                )
+            )
+            return 0
+        if args.state_command == "assurance" and args.assurance_command == "set":
+            _print(
+                state.set_assurance(
+                    Path(args.path), args.guid, args.expected_revision, args.mode,
+                    args.source, args.reason, args.operation_id,
                 )
             )
             return 0

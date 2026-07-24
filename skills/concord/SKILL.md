@@ -17,6 +17,8 @@ concord <natural-language requirement>
 
 For example: `concord, add resumable uploads and preserve the existing API`.
 
+Users may include assurance preference in natural language, for example `concord, 用高保障模式改登录权限校验` or `concord, 轻量处理这个按钮文案`. Treat this as requirement context, not as a lifecycle subcommand.
+
 On the first explicit requirement, initialize or migrate `.concord/state.md`, register and focus it as `UNCLASSIFIED`, then immediately run the runtime `state next-action`. Its first lifecycle action must be `kind: spawn` with role `planner`; acquire the operation lock and call `spawn_agent` in the same turn. Do not replace this handoff with main-session planning, and do not pause merely to ask whether planning may begin. After the planner classifies it as S/M/L/XL, rename the provisional requirement directory and persist both final tier and directory with `state requirement tier` before DP1 or any transition.
 
 After a decision point or agent result, the user confirms, corrects, or continues in plain natural language, for example `The scope is correct, start implementation`. Interpret that message against the focused requirement, update state through the runtime, run `state next-action`, and continue. **Do not ask the user to invoke Concord again.**
@@ -34,6 +36,7 @@ Only these subcommand families are supported. They manage an existing workflow; 
 | `concord rollback <phase>` | Roll the focused requirement back with a recorded reason. |
 | `concord config` | Show merged shared and local project configuration. |
 | `concord config language <cn\|en>` | Change the shared generated-document language. |
+| `concord config assurance <auto\|light\|strict>` | Change the shared default assurance mode. |
 | `concord link` | List project-level external references and local resolution status. |
 | `concord link add <name> <path>` | Add shareable metadata to `CONCORD.md` and the local path to `config.local.json`. |
 | `concord link scan` | Discover nearby projects and update local link resolution. |
@@ -70,7 +73,10 @@ Do not create an additional project metadata file. `docs/concord/CONCORD.md` is 
 ```json
 {
   "version": 1,
-  "language": "cn"
+  "language": "cn",
+  "assurance": {
+    "mode": "auto"
+  }
 }
 ```
 
@@ -85,6 +91,8 @@ python <runtime> config write <project-root> --input <merged-config.json>
 
 All generated workflow documents must follow the merged language setting. Keep fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, paths, commands, and code identifiers unchanged.
 
+`assurance.mode` controls the default workflow assurance strength. `auto` is the normal setting. `light` keeps review and reporting lean for low-risk work. `strict` increases review and evidence gates for high-risk work. This setting is shared team configuration and must not be written to `config.local.json`.
+
 ## State Authority
 
 `.concord/state.md` is the only active machine state. Its YAML frontmatter is the machine-readable source; the Markdown body is a runtime-generated human projection of that same frontmatter. Never parse the body to make workflow decisions and never hand-edit either section.
@@ -97,6 +105,8 @@ Use the installed deterministic runtime, normally `~/.codex/concord/runtime/conc
 python <runtime> state init .concord/state.md
 python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<seq>_<name>_UNCLASSIFIED"
 python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
+python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state read .concord/state.md
 python <runtime> state next-action .concord/state.md
 ```
@@ -104,6 +114,8 @@ python <runtime> state next-action .concord/state.md
 Every write uses the revision returned by the immediately preceding runtime read/write as `--expected-revision`. On a conflict, reread and recompute; never overwrite concurrent state.
 
 Only the main session may run state write operations. Agent messages must include the requirement GUID and directory, but agents return results to the main session instead of writing state.
+
+After planner classification and before DP1, the main session must decide and persist assurance for the focused requirement. Prefer `state assurance decide` with merged config, any user-stated preference, requirement text, affected paths, and planner risk signals. Use `state assurance set` only when the mode and reason are already explicit. A user request for `light` cannot override hard risks such as security, data integrity, permissions, payment, migrations, concurrency, deployment, or public API compatibility; the runtime decision is authoritative when it upgrades to `strict`.
 
 ## Spawn Transaction
 
@@ -174,6 +186,8 @@ python <runtime> review aggregate --input <reviews.json> --expected-reviewer <ID
 Pass one stable ID for every configured reviewer; this argument is mandatory. Each actionable finding must include `severity`, `title`, `body`, repository-relative `file`, and a positive 1-based `line`. Missing or unexpected reviewer results must not pass silently. `kind: retry` requires one retry of the named reviewers. `reason: incomplete_review` blocks the workflow. `kind: blocked` with blocker/major findings returns to plan correction or serial implementation. `kind: pass` may retain minor findings but permits the next workflow action.
 
 Implementation remains serial: use one implementer at a time, including correction work triggered by review. Do not run product-code implementers in parallel.
+
+When a requirement has `assurance.mode: light`, use the assurance-aware model helper to keep reviewer pools to the first profile unless hard risks force `strict`. When it has `assurance.mode: strict`, configured reviewer arrays may be expanded. Non-review roles remain singular in both modes.
 
 ## Git Confirmation
 
