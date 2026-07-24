@@ -197,9 +197,36 @@ def initial_state() -> dict[str, Any]:
     }
 
 
+def _directory_parts(directory: str) -> tuple[str, str, str]:
+    name = Path(directory.replace("\\", "/")).name
+    match = re.fullmatch(r"(\d{4})_(.+)_(UNCLASSIFIED|S|M|L|XL)", name)
+    if not match:
+        raise ValueError(
+            "requirement directory name must be <four-digit-seq>_<name>_<tier>"
+        )
+    return match.group(1), match.group(2), match.group(3)
+
+
+def _has_cjk(value: str) -> bool:
+    return bool(re.search(r"[\u3400-\u4dbf\u4e00-\u9fff]", value))
+
+
+def _validate_requirement_directory_language(
+    name: str, directory: str, language: str | None,
+) -> None:
+    language = language or "cn"
+    if language not in {"cn", "en"}:
+        raise ValueError("language must be cn or en")
+    if language == "cn":
+        _, display_name, _ = _directory_parts(directory)
+        if not _has_cjk(name) or not _has_cjk(display_name):
+            raise ValueError(
+                "cn requirement names and directories must use Chinese display names"
+            )
+
+
 def _seq_from_directory(directory: str) -> str:
-    match = re.search(r"(?:^|/)(\d{4})[_-]", directory.replace("\\", "/"))
-    return match.group(1) if match else "0001"
+    return _directory_parts(directory)[0]
 
 
 def _normalize_requirement_directory(directory: str) -> str:
@@ -212,12 +239,23 @@ def _normalize_requirement_directory(directory: str) -> str:
         or not normalized.startswith("docs/concord/")
     ):
         raise ValueError("requirement directory must be a relative docs/concord path")
+    _directory_parts(normalized)
     return normalized
 
 
-def new_requirement(name: str, tier: str, directory: str, guid: str | None = None) -> dict[str, Any]:
+def new_requirement(
+    name: str,
+    tier: str,
+    directory: str,
+    guid: str | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
     now = _now()
     normalized_directory = _normalize_requirement_directory(directory)
+    directory_tier = _directory_parts(normalized_directory)[2]
+    if directory_tier != tier:
+        raise ValueError("requirement directory tier must match requirement tier")
+    _validate_requirement_directory_language(name, normalized_directory, language)
     return {
         "guid": guid or str(uuid.uuid4()),
         "seq": _seq_from_directory(normalized_directory),
@@ -280,6 +318,11 @@ def validate_state(state: dict[str, Any]) -> None:
         elif phase not in PHASES or phase not in _effective_tier_path(item):
             raise ValueError(f"phase {phase!r} is not valid for tier {tier!r}")
         item["directory"] = _normalize_requirement_directory(item.get("directory", ""))
+        directory_seq, _, directory_tier = _directory_parts(item["directory"])
+        if directory_seq != seq:
+            raise ValueError("requirement directory seq must match requirement seq")
+        if directory_tier != tier:
+            raise ValueError("requirement directory tier must match requirement tier")
         item.setdefault("workflow_type", "standard")
         workflow_type = item.get("workflow_type")
         if workflow_type not in WORKFLOW_TYPES:
@@ -1156,6 +1199,7 @@ def split_maintenance_item(
     tier: str,
     directory: str,
     operation_id: str | None = None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     if tier not in TIER_PATHS:
         raise ValueError(f"invalid tier {tier!r}")
@@ -1170,7 +1214,7 @@ def split_maintenance_item(
         raise ValueError(f"maintenance backlog item {item_id!r} does not exist")
     if backlog_item["status"] in {"batched", "done"}:
         raise ValueError("active or completed maintenance items cannot be split")
-    split_requirement = new_requirement(name, tier, directory)
+    split_requirement = new_requirement(name, tier, directory, language=language)
     backlog_item["status"] = "split"
     backlog_item["linked_requirement"] = split_requirement["guid"]
     state["requirements"].append(split_requirement)
@@ -1361,10 +1405,11 @@ def add_requirement(
     expected_revision: int,
     guid: str | None = None,
     operation_id: str | None = None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     state = load_state(path)
     _require_operation_access(state, None, operation_id)
-    item = new_requirement(name, tier, directory, guid)
+    item = new_requirement(name, tier, directory, guid, language)
     state["requirements"].append(item)
     state["focus_requirement"] = item["guid"]
     state["events"].append(
@@ -1399,6 +1444,8 @@ def set_requirement_tier(
     directory: str,
     expected_revision: int,
     operation_id: str | None = None,
+    language: str | None = None,
+    name: str | None = None,
 ) -> dict[str, Any]:
     if tier not in TIER_PATHS:
         raise ValueError(f"invalid tier {tier!r}")
@@ -1410,8 +1457,17 @@ def set_requirement_tier(
     if item["phase"] != "REQUIREMENT_CLARIFICATION":
         raise ValueError("requirement tier can only be set during clarification")
     previous = item["tier"]
+    next_name = name if name is not None else item["name"]
+    normalized_directory = _normalize_requirement_directory(directory)
+    directory_seq, _, directory_tier = _directory_parts(normalized_directory)
+    if directory_seq != item["seq"]:
+        raise ValueError("requirement directory seq must match requirement seq")
+    if directory_tier != tier:
+        raise ValueError("requirement directory tier must match requirement tier")
+    _validate_requirement_directory_language(next_name, normalized_directory, language)
+    item["name"] = next_name
     item["tier"] = tier
-    item["directory"] = _normalize_requirement_directory(directory)
+    item["directory"] = normalized_directory
     item["last_updated"] = _now()
     state["events"].append(
         {
@@ -1490,7 +1546,7 @@ def _validate_assurance_payload(assurance: dict[str, Any]) -> None:
             **initial_state(),
             "requirements": [
                 {
-                    **new_requirement("Validation", "S", "docs/concord/0001_Validation_S"),
+                    **new_requirement("校验", "S", "docs/concord/0001_校验_S"),
                     "assurance": assurance,
                 }
             ],

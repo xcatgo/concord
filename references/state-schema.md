@@ -57,7 +57,7 @@ events: []
 - `name`：展示名称。
 - `tier`：首次注册允许 `UNCLASSIFIED`，且此时只能处于 `REQUIREMENT_CLARIFICATION`；planner 分类后必须更新为 `S/M/L/XL`。
 - `phase`：当前 runtime 阶段。
-- `directory`：`docs/concord/<seq>_<name>_<tier>`；可随展示字段调整，不等同于身份。
+- `directory`：`docs/concord/<four-digit-seq>_<localized-name>_<tier>`；可随展示字段调整，不等同于身份。序号必须是四位，例如 `0001`。目录展示名必须遵循 `.concord/config.json` 的 `language`；`cn` 下使用中文需求名和中文目录展示名，允许保留真实技术 token（如 `Java`、`API`、`OFD`、`SDK`）。
 - `workflow_type`：`standard` 或 `maintenance_package`。旧状态缺省按 `standard` 处理。
 - `maintenance`：维护型工作包状态；`standard` 时必须为 `null`。
 - `assurance`：当前需求实际保障级别；未判定时为 `null`。判定后包含 `mode`（`light/strict`）、`source`（`auto/user/config`）和简短 `reason`。
@@ -178,15 +178,15 @@ Batch 规则：
 
 ```text
 python <runtime> state init .concord/state.md
-python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<seq>_<name>_UNCLASSIFIED"
-python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<four-digit-seq>_<localized-name>_UNCLASSIFIED"
+python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<same-four-digit-seq>_<localized-name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
 python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance init .concord/state.md <GUID> --expected-revision <REV> --input <boundary.json> --operation-id <OPERATION_ID>
 python <runtime> state maintenance discover .concord/state.md <GUID> --expected-revision <REV> --project-root <PROJECT_ROOT> --operation-id <OPERATION_ID>
 python <runtime> state maintenance item add .concord/state.md <GUID> --expected-revision <REV> --input <item.json> --operation-id <OPERATION_ID>
 python <runtime> state maintenance item update .concord/state.md <GUID> item-001 --expected-revision <REV> --status deferred --operation-id <OPERATION_ID>
-python <runtime> state maintenance item split .concord/state.md <GUID> item-001 --expected-revision <REV> --name "<name>" --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance item split .concord/state.md <GUID> item-001 --expected-revision <REV> --name "<name>" --tier <S|M|L|XL> --directory "docs/concord/<four-digit-seq>_<localized-name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance batch propose .concord/state.md <GUID> --max-items 3
 python <runtime> state maintenance batch freeze .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --item item-001 --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance batch complete .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --summary "<summary>" --operation-id <OPERATION_ID>

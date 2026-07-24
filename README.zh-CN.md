@@ -167,10 +167,10 @@ B1：
 需求产物目录为：
 
 ```text
-docs/concord/<seq>_<name>_<tier>/
+docs/concord/<four-digit-seq>_<localized-name>_<tier>/
 ```
 
-GUID 是状态、委派、事件和 commit 关联的稳定身份；目录名只是展示信息。Concord 不创建第二份项目元数据文档。
+实际目录名使用四位序号和配置语言下的需求展示名，例如 `docs/concord/0001_统一签章Java调用_L/`。`language: cn` 时需求名和目录展示名应为中文，允许保留 `Java`、`API`、`OFD`、`SDK` 等真实技术词；`001_unified_signature_java_L` 这类三位序号和纯英文 slug 会被 runtime 拒绝。GUID 是状态、委派、事件和 commit 关联的稳定身份；目录名只是展示信息。Concord 不创建第二份项目元数据文档。
 
 ## 外部项目
 

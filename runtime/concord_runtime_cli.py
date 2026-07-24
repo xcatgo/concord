@@ -20,6 +20,18 @@ def _print(payload: object) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+def _document_language_for_state(state_path: Path) -> str:
+    if state_path.name == "state.md" and state_path.parent.name == ".concord":
+        project_root = state_path.parent.parent
+        config = project_config.load_project_config(project_root)
+        language = config.get("language", "cn")
+    else:
+        language = "cn"
+    if language not in {"cn", "en"}:
+        raise ValueError("language must be cn or en")
+    return language
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Concord deterministic runtime.")
     subparsers = parser.add_subparsers(dest="domain")
@@ -102,6 +114,7 @@ def main(argv: list[str]) -> int:
     requirement_tier.add_argument("--expected-revision", type=int, required=True)
     requirement_tier.add_argument("--tier", choices=("S", "M", "L", "XL"), required=True)
     requirement_tier.add_argument("--directory", required=True)
+    requirement_tier.add_argument("--name")
     requirement_tier.add_argument("--operation-id")
 
     assurance_parser = state_sub.add_parser("assurance")
@@ -321,6 +334,7 @@ def main(argv: list[str]) -> int:
             _print(state.rollback(Path(args.path), args.guid, args.phase, args.expected_revision, args.reason, args.operation_id))
             return 0
         if args.state_command == "requirement" and args.requirement_command == "add":
+            language = _document_language_for_state(Path(args.path))
             _print(
                 state.add_requirement(
                     Path(args.path),
@@ -330,6 +344,7 @@ def main(argv: list[str]) -> int:
                     args.expected_revision,
                     args.guid,
                     args.operation_id,
+                    language,
                 )
             )
             return 0
@@ -337,10 +352,11 @@ def main(argv: list[str]) -> int:
             _print(state.set_focus(Path(args.path), args.guid, args.expected_revision, args.operation_id))
             return 0
         if args.state_command == "requirement" and args.requirement_command == "tier":
+            language = _document_language_for_state(Path(args.path))
             _print(
                 state.set_requirement_tier(
                     Path(args.path), args.guid, args.tier, args.directory, args.expected_revision,
-                    args.operation_id,
+                    args.operation_id, language, args.name,
                 )
             )
             return 0
@@ -400,10 +416,11 @@ def main(argv: list[str]) -> int:
             and args.maintenance_command == "item"
             and args.maintenance_item_command == "split"
         ):
+            language = _document_language_for_state(Path(args.path))
             _print(
                 state.split_maintenance_item(
                     Path(args.path), args.guid, args.expected_revision, args.item_id,
-                    args.name, args.tier, args.directory, args.operation_id,
+                    args.name, args.tier, args.directory, args.operation_id, language,
                 )
             )
             return 0

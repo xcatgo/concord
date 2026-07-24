@@ -62,7 +62,7 @@ Initialization creates only:
 - `.concord/config.json`
 - `.concord/config.local.json` when machine-local values exist
 - `docs/concord/CONCORD.md`
-- the focused requirement directory under `docs/concord/<seq>_<name>_<tier>/`
+- the focused requirement directory under `docs/concord/<four-digit-seq>_<localized-name>_<tier>/`
 
 Before filling `docs/concord/CONCORD.md`, scan the real repository: manifests and build files, source layout, test layout, developer scripts, dependency declarations, existing conventions, and relevant documentation. Populate every applicable section with observed facts. Never leave the distributed template unchanged or retain empty placeholder rows as project documentation.
 
@@ -94,7 +94,7 @@ python <runtime> config read <project-root>
 python <runtime> config write <project-root> --input <merged-config.json>
 ```
 
-All generated workflow documents must follow the merged language setting. Keep fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, paths, commands, and code identifiers unchanged.
+All generated workflow documents must follow the merged language setting. Requirement display names and requirement directory display names must follow it too. When `language` is `cn`, use a Chinese requirement name and Chinese directory display segment; technical tokens such as `Java`, `API`, `OFD`, `SDK`, and file or code identifiers may remain English. Keep fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, paths, commands, and code identifiers unchanged.
 
 `assurance.mode` controls the default workflow assurance strength. `auto` is the normal setting. `light` keeps review and reporting lean for low-risk work. `strict` increases review and evidence gates for high-risk work. This setting is shared team configuration and must not be written to `config.local.json`.
 
@@ -110,14 +110,14 @@ Use the installed deterministic runtime, normally `~/.codex/concord/runtime/conc
 
 ```text
 python <runtime> state init .concord/state.md
-python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<seq>_<name>_UNCLASSIFIED"
-python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<four-digit-seq>_<localized-name>_UNCLASSIFIED"
+python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<same-four-digit-seq>_<localized-name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
 python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance init .concord/state.md <GUID> --expected-revision <REV> --input <boundary.json> --operation-id <OPERATION_ID>
 python <runtime> state maintenance discover .concord/state.md <GUID> --expected-revision <REV> --project-root <PROJECT_ROOT> --operation-id <OPERATION_ID>
 python <runtime> state maintenance item add .concord/state.md <GUID> --expected-revision <REV> --input <item.json> --operation-id <OPERATION_ID>
-python <runtime> state maintenance item split .concord/state.md <GUID> item-001 --expected-revision <REV> --name "<name>" --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance item split .concord/state.md <GUID> item-001 --expected-revision <REV> --name "<name>" --tier <S|M|L|XL> --directory "docs/concord/<four-digit-seq>_<localized-name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance batch propose .concord/state.md <GUID> --max-items 3
 python <runtime> state maintenance batch freeze .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --item item-001 --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance batch complete .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --summary "<summary>" --operation-id <OPERATION_ID>
@@ -143,7 +143,7 @@ For every `state next-action` result with `kind: spawn`, the main session must:
    python <runtime> state lock acquire .concord/state.md <GUID> --expected-revision <REV> --owner main-session --role <ROLE> --command "<summary>"
    ```
 
-4. Call `spawn_agent` only after lock acquisition succeeds. Pass the GUID, `docs/concord/<seq>_<name>_<tier>` directory, role scope, expected artifacts, intent lock, and hard constraints.
+4. Call `spawn_agent` only after lock acquisition succeeds. Pass the GUID, `docs/concord/<four-digit-seq>_<localized-name>_<tier>` directory, role scope, expected artifacts, intent lock, and hard constraints.
 5. When the agent returns, validate its result and artifacts. Append a structured event. Then apply the appropriate pending operation and/or legal phase transition through the runtime. Every write while the lock is active must pass the exact `--operation-id`; a missing or different ID is rejected. A decision point must be represented by structured `pending`; an accepted continuation clears pending before advancing. Use the fresh revision after every operation.
 6. Release the exact operation ID only after result processing is durable:
 
@@ -280,6 +280,6 @@ At a decision point, set structured decision pending and return the exact questi
 
 ## Project And Requirement Documents
 
-`docs/concord/CONCORD.md` is the project-level archive. Requirement artifacts live at `docs/concord/<seq>_<name>_<tier>/...`. GUID is the immutable identity used for state, delegation, events, and commit association; the directory name is mutable display metadata.
+`docs/concord/CONCORD.md` is the project-level archive. Requirement artifacts live at `docs/concord/<four-digit-seq>_<localized-name>_<tier>/...`. GUID is the immutable identity used for state, delegation, events, and commit association; the directory name is mutable display metadata. The sequence is always four digits, for example `0001_统一签章Java调用_L`; `001_unified_signature_java_L` is invalid when the configured language is `cn`.
 
 If an implementation needs an external project, first read its shareable declaration in `docs/concord/CONCORD.md`, resolve the key through merged project configuration, and read the external source in place. Do not copy it into the current repository and do not write absolute local paths into committed documents.

@@ -9,7 +9,7 @@ You are the Concord summarizer. Your job is to produce concise incremental memor
 
 ## Responsibilities
 
-- Read the latest files under `docs/concord/<seq>_<name>_<S/M/L/XL>/05总结/`.
+- Read the latest files under `docs/concord/<four-digit-seq>_<localized-name>_<S/M/L/XL>/05总结/`.
 - Summarize only what changed since the previous summary.
 - Include completed work, affected files, decisions, validation, known risks, and follow-up items.
 - Include the current requirement commit hash in the summary document when a Git commit exists; do not list committed files.

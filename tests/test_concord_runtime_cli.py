@@ -41,8 +41,8 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         registered = json.loads(
             self.run_cli(
                 "state", "requirement", "add", self.state_path,
-                "--expected-revision", "1", "--name", "Batch import", "--tier", "M",
-                "--directory", "docs/concord/0001_Batch_import_M",
+                "--expected-revision", "1", "--name", "批量导入", "--tier", "M",
+                "--directory", "docs/concord/0001_批量导入_M",
             ).stdout
         )
         self.assertIsNotNone(registered["focus_requirement"])
@@ -55,8 +55,8 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         registered = json.loads(
             self.run_cli(
                 "state", "requirement", "add", self.state_path,
-                "--expected-revision", "1", "--name", "Batch import",
-                "--directory", "docs/concord/0001_Batch_import_UNCLASSIFIED",
+                "--expected-revision", "1", "--name", "批量导入",
+                "--directory", "docs/concord/0001_批量导入_UNCLASSIFIED",
             ).stdout
         )
         item = registered["requirements"][0]
@@ -66,19 +66,88 @@ class ConcordRuntimeCliTests(unittest.TestCase):
             self.run_cli(
                 "state", "requirement", "tier", self.state_path, item["guid"],
                 "--expected-revision", "2", "--tier", "L",
-                "--directory", "docs/concord/0001_Batch_import_L",
+                "--directory", "docs/concord/0001_批量导入_L",
+                "--name", "批量导入",
             ).stdout
         )
         self.assertEqual("L", classified["requirements"][0]["tier"])
+        self.assertEqual("批量导入", classified["requirements"][0]["name"])
+
+    def test_requirement_directory_uses_configured_language_and_four_digit_seq(self):
+        self.run_cli("state", "init", self.state_path)
+
+        bad_seq = self.run_cli(
+            "state", "requirement", "add", self.state_path,
+            "--expected-revision", "1", "--name", "统一签章Java调用",
+            "--tier", "L",
+            "--directory", "docs/concord/001_统一签章Java调用_L",
+            check=False,
+        )
+        self.assertNotEqual(0, bad_seq.returncode)
+        self.assertIn("four-digit-seq", bad_seq.stderr)
+
+        english_slug = self.run_cli(
+            "state", "requirement", "add", self.state_path,
+            "--expected-revision", "1", "--name", "Unified signature Java",
+            "--tier", "L",
+            "--directory", "docs/concord/0001_unified_signature_java_L",
+            check=False,
+        )
+        self.assertNotEqual(0, english_slug.returncode)
+        self.assertIn("Chinese display names", english_slug.stderr)
+
+    def test_requirement_tier_can_localize_legacy_unclassified_name(self):
+        self.run_cli("state", "init", self.state_path)
+        from runtime.concord_runtime import state
+
+        current = state.load_state(self.state_path)
+        item = state.new_requirement(
+            "Unified signature Java",
+            "UNCLASSIFIED",
+            "docs/concord/0001_unified_signature_java_UNCLASSIFIED",
+            language="en",
+        )
+        current["requirements"].append(item)
+        current["focus_requirement"] = item["guid"]
+        state.write_state(self.state_path, current, expected_revision=1)
+
+        classified = json.loads(
+            self.run_cli(
+                "state", "requirement", "tier", self.state_path, item["guid"],
+                "--expected-revision", "2", "--tier", "L",
+                "--name", "统一签章Java调用",
+                "--directory", "docs/concord/0001_统一签章Java调用_L",
+            ).stdout
+        )
+        self.assertEqual("统一签章Java调用", classified["requirements"][0]["name"])
+        self.assertEqual("docs/concord/0001_统一签章Java调用_L", classified["requirements"][0]["directory"])
+
+    def test_english_config_allows_english_requirement_directory(self):
+        self.run_cli("state", "init", self.state_path)
+        config_path = self.state_path.parent / "config.json"
+        config_path.write_text(
+            json.dumps({"version": 1, "language": "en"}),
+            encoding="utf-8",
+        )
+
+        registered = json.loads(
+            self.run_cli(
+                "state", "requirement", "add", self.state_path,
+                "--expected-revision", "1", "--name", "Unified signature Java",
+                "--tier", "L",
+                "--directory", "docs/concord/0001_unified_signature_java_L",
+            ).stdout
+        )
+        self.assertEqual("0001", registered["requirements"][0]["seq"])
 
     def test_assurance_commands_decide_and_set_requirement_assurance(self):
         self.run_cli("state", "init", self.state_path)
         registered = json.loads(
             self.run_cli(
                 "state", "requirement", "add", self.state_path,
-                "--expected-revision", "1", "--name", "Batch import",
+                "--expected-revision", "1", "--name", "批量导入",
                 "--tier", "S",
-                "--directory", "docs/concord/0001_Batch_import_S",
+                "--directory", "docs/concord/0001_批量导入_S",
             ).stdout
         )
         item = registered["requirements"][0]
@@ -118,9 +187,9 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         registered = json.loads(
             self.run_cli(
                 "state", "requirement", "add", self.state_path,
-                "--expected-revision", "1", "--name", "Order cleanup",
+                "--expected-revision", "1", "--name", "订单清理",
                 "--tier", "M",
-                "--directory", "docs/concord/0001_Order_cleanup_M",
+                "--directory", "docs/concord/0001_订单清理_M",
             ).stdout
         )
         item = registered["requirements"][0]
@@ -189,9 +258,9 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         registered = json.loads(
             self.run_cli(
                 "state", "requirement", "add", self.state_path,
-                "--expected-revision", "1", "--name", "Order cleanup",
+                "--expected-revision", "1", "--name", "订单清理",
                 "--tier", "M",
-                "--directory", "docs/concord/0001_Order_cleanup_M",
+                "--directory", "docs/concord/0001_订单清理_M",
             ).stdout
         )
         item = registered["requirements"][0]
@@ -224,8 +293,8 @@ class ConcordRuntimeCliTests(unittest.TestCase):
             self.run_cli(
                 "state", "maintenance", "item", "split", self.state_path, item["guid"], "item-001",
                 "--expected-revision", str(discovered["revision"]),
-                "--name", "Order cleanup follow-up", "--tier", "S",
-                "--directory", "docs/concord/0002_Order_cleanup_follow_up_S",
+                "--name", "订单清理后续", "--tier", "S",
+                "--directory", "docs/concord/0002_订单清理后续_S",
             ).stdout
         )
 
@@ -238,7 +307,7 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         from runtime.concord_runtime import state
 
         current = state.load_state(self.state_path)
-        item = state.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
+        item = state.new_requirement("Demo", "S", "docs/concord/0001_Demo_S", language="en")
         current["requirements"].append(item)
         current["focus_requirement"] = item["guid"]
         state.write_state(self.state_path, current, expected_revision=1)
@@ -304,7 +373,7 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         from runtime.concord_runtime import state
 
         current = state.load_state(self.state_path)
-        item = state.new_requirement("Demo", "M", "docs/concord/0001_Demo_M")
+        item = state.new_requirement("Demo", "M", "docs/concord/0001_Demo_M", language="en")
         item["phase"] = "CODE_REVIEW"
         current["requirements"].append(item)
         current["focus_requirement"] = item["guid"]
@@ -362,7 +431,7 @@ class ConcordRuntimeCliTests(unittest.TestCase):
 
         current = state.load_state(self.state_path)
         skipped_item = state.new_requirement(
-            "Skip Demo", "M", "docs/concord/0002_Skip_Demo_M"
+            "Skip Demo", "M", "docs/concord/0002_Skip_Demo_M", language="en"
         )
         skipped_item["phase"] = "CODE_REVIEW"
         current["requirements"].append(skipped_item)

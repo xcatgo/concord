@@ -47,7 +47,9 @@ class ConcordStateRuntimeTests(unittest.TestCase):
 
     def _write_requirement(self, tier="L"):
         state = self.runtime.initial_state()
-        requirement = self.runtime.new_requirement("Demo", tier, f"docs/concord/0001_Demo_{tier}")
+        requirement = self.runtime.new_requirement(
+            "Demo", tier, f"docs/concord/0001_Demo_{tier}", language="en"
+        )
         state["requirements"].append(requirement)
         state["focus_requirement"] = requirement["guid"]
         written = self.runtime.write_state(self.state_path, state, expected_revision=0)
@@ -525,7 +527,40 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         for directory in ("../outside", "C:/tmp/outside", "docs/other/0001_Demo_S"):
             with self.subTest(directory=directory):
                 with self.assertRaisesRegex(ValueError, "requirement directory"):
-                    self.runtime.new_requirement("Demo", "S", directory)
+                    self.runtime.new_requirement("Demo", "S", directory, language="en")
+
+    def test_requirement_directory_requires_four_digit_seq_and_matching_tier(self):
+        with self.assertRaisesRegex(ValueError, "four-digit-seq"):
+            self.runtime.new_requirement("统一签章Java调用", "L", "docs/concord/001_统一签章Java调用_L")
+        with self.assertRaisesRegex(ValueError, "directory tier"):
+            self.runtime.new_requirement("统一签章Java调用", "L", "docs/concord/0001_统一签章Java调用_M")
+
+    def test_cn_requirement_directory_rejects_plain_english_slug(self):
+        with self.assertRaisesRegex(ValueError, "Chinese display names"):
+            self.runtime.new_requirement(
+                "Unified signature Java",
+                "L",
+                "docs/concord/0001_unified_signature_java_L",
+            )
+        item = self.runtime.new_requirement(
+            "统一签章Java调用",
+            "L",
+            "docs/concord/0001_统一签章Java调用_L",
+            language="cn",
+        )
+        self.assertEqual("0001", item["seq"])
+
+    def test_validation_rejects_directory_seq_or_tier_drift(self):
+        item = self.runtime.new_requirement("统一签章Java调用", "L", "docs/concord/0001_统一签章Java调用_L")
+        state = self.runtime.initial_state()
+        state["requirements"].append({**item, "directory": "docs/concord/9999_统一签章Java调用_L"})
+        state["focus_requirement"] = item["guid"]
+        with self.assertRaisesRegex(ValueError, "directory seq"):
+            self.runtime.validate_state(state)
+
+        state["requirements"][0]["directory"] = "docs/concord/0001_统一签章Java调用_M"
+        with self.assertRaisesRegex(ValueError, "directory tier"):
+            self.runtime.validate_state(state)
 
     def test_record_git_commit_appends_summary_commit_without_file_list(self):
         guid, written = self._write_requirement("M")
@@ -607,7 +642,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         for assurance in invalid_values:
             with self.subTest(assurance=assurance):
                 state = self.runtime.initial_state()
-                item = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
+                item = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S", language="en")
                 item["assurance"] = assurance
                 state["requirements"].append(item)
                 state["focus_requirement"] = item["guid"]
@@ -913,7 +948,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         for phase, (kind, role) in expectations.items():
             with self.subTest(phase=phase):
                 state = self.runtime.initial_state()
-                item = self.runtime.new_requirement("Demo", "L", "docs/concord/0001_Demo_L")
+                item = self.runtime.new_requirement("Demo", "L", "docs/concord/0001_Demo_L", language="en")
                 item["phase"] = phase
                 state["requirements"].append(item)
                 state["focus_requirement"] = item["guid"]
@@ -939,7 +974,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         self.assertEqual("READY_TO_IMPLEMENT", ready["requirements"][0]["phase"])
 
         strict_state = self.runtime.initial_state()
-        strict_item = self.runtime.new_requirement("Strict M", "M", "docs/concord/0002_Strict_M_M")
+        strict_item = self.runtime.new_requirement("Strict M", "M", "docs/concord/0002_Strict_M_M", language="en")
         strict_item["phase"] = "TECHNICAL_PLAN"
         strict_item["assurance"] = {
             "mode": "strict",
@@ -1048,7 +1083,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
                     "requirements": [
                         {
                             **self.runtime.new_requirement(
-                                "Demo", "M", "docs/concord/0001_Demo_M"
+                                "Demo", "M", "docs/concord/0001_Demo_M", language="en"
                             ),
                             "guid": guid,
                         }
@@ -1082,7 +1117,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
     def test_planner_can_classify_an_unclassified_requirement(self):
         state = self.runtime.initial_state()
         item = self.runtime.new_requirement(
-            "Demo", "UNCLASSIFIED", "docs/concord/0001_Demo_UNCLASSIFIED"
+            "Demo", "UNCLASSIFIED", "docs/concord/0001_Demo_UNCLASSIFIED", language="en"
         )
         state["requirements"].append(item)
         state["focus_requirement"] = item["guid"]
@@ -1097,6 +1132,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
             "M",
             "docs/concord/0001_Demo_M",
             expected_revision=1,
+            language="en",
         )
         self.assertEqual("M", classified["requirements"][0]["tier"])
         self.assertEqual(
@@ -1415,7 +1451,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
 
     def test_validation_rejects_duplicate_guid_and_seq(self):
         state = self.runtime.initial_state()
-        first = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
+        first = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S", language="en")
         state["requirements"].extend([first, dict(first)])
         state["focus_requirement"] = first["guid"]
 
@@ -1428,6 +1464,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
             "Demo",
             "S",
             "docs/concord/0001_Demo_S",
+            language="en",
             guid="6ba7b810-9dad-11d1-80b4-00c04fd430c8",
         )
         state["requirements"].append(item)

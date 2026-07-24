@@ -103,7 +103,7 @@
 |---|---|---|---|---|---|---|
 | - | 暂无需求 | - | - | - | - | - |
 
-目录格式为 `docs/concord/<seq>_<name>_<tier>`。GUID 是不可变身份；序号、名称和级别属于可调整的展示信息。
+目录格式为 `docs/concord/<four-digit-seq>_<localized-name>_<tier>`。GUID 是不可变身份；序号、名称和级别属于可调整的展示信息。
 
 ## 近期活动
 

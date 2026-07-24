@@ -160,10 +160,10 @@ The archive includes project overview, goals and boundaries, technology stack, d
 Requirement artifacts use:
 
 ```text
-docs/concord/<seq>_<name>_<tier>/
+docs/concord/<four-digit-seq>_<localized-name>_<tier>/
 ```
 
-GUID is the stable identity for state, delegation, events, and commit association. The directory name is display metadata. Concord does not create a second project metadata document.
+The actual directory name uses a four-digit sequence and the configured document language, for example `docs/concord/0001_统一签章Java调用_L/` when `language` is `cn`. Chinese projects must use Chinese requirement display names and directory display segments, while real technical tokens such as `Java`, `API`, `OFD`, and `SDK` may remain English. GUID is the stable identity for state, delegation, events, and commit association. The directory name is display metadata. Concord does not create a second project metadata document.
 
 ## External Projects
 
