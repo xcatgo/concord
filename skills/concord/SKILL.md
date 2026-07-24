@@ -1,79 +1,71 @@
 ---
 name: concord
-description: Use when the user starts, continues, reviews, configures, or manages a Concord workflow in Codex.
+description: Use when the user starts or manages a Concord workflow in Codex, including a natural-language requirement or maintenance request.
 ---
 
 # Concord
 
-Concord has one daily user entrypoint:
+Concord turns a natural-language requirement into a deterministic, documented multi-agent workflow. The main session owns orchestration and all state writes. Spawned agents produce artifacts or findings and must never edit `.concord/state.md`.
+
+## User Entry
+
+The lifecycle entry is explicit natural language:
 
 ```text
-concord <subcommand> [arguments]
+concord <natural-language requirement>
 ```
 
-No subcommand means start or continue the focused requirement.
+For example: `concord, add resumable uploads and preserve the existing API`.
 
-## Input Modes
+On the first explicit requirement, initialize or migrate `.concord/state.md`, register and focus it as `UNCLASSIFIED`, then immediately run the runtime `state next-action`. Its first lifecycle action must be `kind: spawn` with role `planner`; acquire the operation lock and call `spawn_agent` in the same turn. Do not replace this handoff with main-session planning, and do not pause merely to ask whether planning may begin. After the planner classifies it as S/M/L/XL, rename the provisional requirement directory and persist both final tier and directory with `state requirement tier` before DP1 or any transition.
 
-For user-facing subcommands, support three input modes:
+After a decision point or agent result, the user confirms, corrects, or continues in plain natural language, for example `The scope is correct, start implementation`. Interpret that message against the focused requirement, update state through the runtime, run `state next-action`, and continue. **Do not ask the user to invoke Concord again.**
 
-- Strict subcommand: `concord link add 用户服务 <path>`.
-- Structured block: JSON or a clear table in the user message.
-- Natural language: "把 planner 改成 sol high，implementer 改成 terra medium".
+If the natural-language request is materially ambiguous, the planner asks focused questions as its result. The explicit entry still performs the planner handoff immediately.
 
-If the user clearly says apply/write/update, validate and perform the change. If the user asks whether something is valid, preview only. If the interpretation is ambiguous, show the interpreted action and stop for confirmation.
+## Maintenance Commands
 
-## Subcommands
+Only these subcommand families are supported. They manage an existing workflow; they are not lifecycle entrypoints.
 
 | Subcommand | Behavior |
 |---|---|
-| `concord` | Continue the focused requirement or start the main workflow. |
-| `concord new "<request>"` | Create a new requirement, classify its size, and enter requirement clarification. |
-| `concord continue` | Continue the focused requirement. |
-| `concord list` | List requirements from `.concord/state.json` and `docs/concord/CONCORD.md`. |
-| `concord focus <seq\|GUID\|name>` | Switch the focused requirement. |
-| `concord config` | Show project Concord configuration from `.concord/config.json`. |
-| `concord config language <cn\|en>` | Set generated workflow document language; `cn` is the default. |
-| `concord review` | Spawn or act as `code-reviewer` for the current diff/requirement. |
-| `concord summary` | Spawn or act as `summarizer` for the focused requirement. |
-| `concord rollback <phase>` | Reopen or roll back the focused requirement to a previous phase. |
-| `concord model` | Show current role model routing. |
-| `concord model apply` | Extract JSON or clear natural language from the user message, validate it, and write `~/.codex/concord/models.json`. |
-| `concord model apply-file <path>` | Validate and apply a JSON model routing file. |
+| `concord list` | List requirements from `.concord/state.md` and its human-readable projection. |
+| `concord focus <seq\|GUID\|name>` | Change `focus_requirement`; GUID is authoritative. |
+| `concord rollback <phase>` | Roll the focused requirement back with a recorded reason. |
+| `concord config` | Show merged shared and local project configuration. |
+| `concord config language <cn\|en>` | Change the shared generated-document language. |
+| `concord link` | List project-level external references and local resolution status. |
+| `concord link add <name> <path>` | Add shareable metadata to `CONCORD.md` and the local path to `config.local.json`. |
+| `concord link scan` | Discover nearby projects and update local link resolution. |
+| `concord link resolve <name\|key>` | Resolve one external project locally. |
+| `concord model` | Show role model routing. |
+| `concord model apply` | Validate and apply role model JSON or unambiguous natural language. |
+| `concord model apply-file <path>` | Validate and apply a routing file. |
 | `concord model role <role>` | Resolve one role model. |
-| `concord model spawn <role> <task>` | Preview the `spawn_agent` request. |
-| `concord link` | List project-level external projects and local resolution status. |
-| `concord link add <name> <path>` | Add a project-level external project; docs get name/key only, local JSON gets path. |
-| `concord link scan` | Scan ancestor sibling folders and update `.concord/links.local.json`. |
-| `concord link resolve <name\|key>` | Resolve a project-level external project to a local path. |
-| `concord standard` | Show review standards precedence and active files. |
-| `concord standard edit` | Create or update `.concord/review-standards.md`. |
-| `concord resolve` | Maintenance command for requirement index or sequence conflicts. |
-| `concord decision-test` | Development command for DP1-DP4 soft-pause behavior. |
+| `concord model spawn <role> <task>` | Preview a spawn request without running it. |
+| `concord standard` | Show review-standard precedence and active files. |
+| `concord standard edit` | Create or update project review standards. |
+| `concord resolve` | Repair requirement index or sequence conflicts. |
 
-## Model Apply
+For an ambiguous maintenance request, show the interpreted operation and wait for confirmation. A clear request to apply or update may proceed after validation.
 
-Model routing is JSON at `~/.codex/concord/models.json`. Defaults live in `references/codex-model-routing.json`.
-The deterministic runtime is installed at `~/.codex/concord/runtime/concord_runtime_cli.py`.
+## Initialization
 
-Valid role config fields:
+Initialization creates only:
 
-- `model`
-- `reasoning_effort`
+- `.concord/state.md`
+- `.concord/config.json`
+- `.concord/config.local.json` when machine-local values exist
+- `docs/concord/CONCORD.md`
+- the focused requirement directory under `docs/concord/<seq>_<name>_<tier>/`
 
-Reject unsupported fields such as `service_tier`, `access`, or `permissions`. Read-only review behavior is role discipline, not a hard Codex permission field.
+Before filling `docs/concord/CONCORD.md`, scan the real repository: manifests and build files, source layout, test layout, developer scripts, dependency declarations, existing conventions, and relevant documentation. Populate every applicable section with observed facts. Never leave the distributed template unchanged or retain empty placeholder rows as project documentation.
 
-Write behavior:
+Do not create an additional project metadata file. `docs/concord/CONCORD.md` is the project archive and index.
 
-1. Extract JSON from the user message, or convert clear natural language into the same JSON shape.
-2. Validate role names and allowed fields.
-3. Back up existing `models.json`.
-4. Write the new JSON.
-5. Show final role -> model mapping.
+## Configuration
 
-## Project Config
-
-Project configuration lives at `.concord/config.json` and enters git. If it is missing, create it with:
+`.concord/config.json` is shared and committed. Its default is:
 
 ```json
 {
@@ -82,53 +74,139 @@ Project configuration lives at `.concord/config.json` and enters git. If it is m
 }
 ```
 
-Supported language values:
+`.concord/config.local.json` is machine-local and uncommitted. It stores `workspace_root` and external-project `links`; local values override shared values when configurations are merged. `.concord/links.local.json` is a migration source only: migrate valid links into `config.local.json`, preserve a timestamped backup, and never use it as the active store.
 
-- `cn`: Chinese. This is the default.
-- `en`: English.
-
-`concord config` prints the active project config. `concord config language <cn|en>` updates `.concord/config.json`. Clear natural language such as "把 Concord 文档语言改成中文" or "Concord use English documents" should be interpreted as the same command; ambiguous wording must preview and wait for confirmation.
-
-All generated workflow documents must follow `.concord/config.json`. This includes requirement documents, technical plans, review notes, implementation notes, test plans, acceptance criteria, code review reports, and summaries. With the default `language: cn`, generated document names, headings, and body text must be Chinese except fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, file paths, commands, and code identifiers.
-
-## Workflow
-
-1. If the project is not initialized, create `.concord/project.md`, `.concord/state.json`, `.concord/config.json`, and `docs/concord/CONCORD.md`.
-2. Read `.concord/state.json` and identify the focused requirement.
-3. Read `.concord/config.json`; if missing, create the default Chinese config.
-4. For a new request, classify it as S/M/L/XL and create requirement metadata under `docs/concord/<seq>_<name>_<S/M/L/XL>/` using the configured document language.
-5. Resolve role models through `~/.codex/concord/models.json`, with legacy `models.toml` fallback.
-6. Use Codex multi-agent support for Concord roles:
-   - `planner`
-   - `plan-reviewer`
-   - `implementer`
-   - `code-reviewer`
-   - `summarizer`
-7. For M/L/XL work, stop at DP1/DP2/DP3/DP4 and wait for explicit user confirmation.
-8. Update `.concord/state.json` through the runtime and update the focused requirement metadata document named `<name>.md` after each phase.
-
-Do not run the full lifecycle in one pass. Stop whenever user confirmation is required.
-
-## State Runtime
-
-`.concord/state.json` is the only machine-readable state source. Human-facing documents are projections and must not be parsed as state.
-
-Use the installed runtime for deterministic operations:
+Read and write merged project configuration through the installed runtime so scope splitting and legacy-link migration are deterministic:
 
 ```text
-python ~/.codex/concord/runtime/concord_runtime_cli.py state read .concord/state.json
-python ~/.codex/concord/runtime/concord_runtime_cli.py state transition .concord/state.json <GUID> <PHASE> --expected-revision <REVISION>
-python ~/.codex/concord/runtime/concord_runtime_cli.py state rollback .concord/state.json <GUID> <PHASE> --expected-revision <REVISION> --reason "<reason>"
+python <runtime> config read <project-root>
+python <runtime> config write <project-root> --input <merged-config.json>
 ```
 
-If a legacy `.concord/state.md` exists and `.concord/state.json` is missing, ask the user before running explicit migration:
+All generated workflow documents must follow the merged language setting. Keep fixed protocol tokens such as `S/M/L/XL`, `GUID`, `DP1`, role names, paths, commands, and code identifiers unchanged.
+
+## State Authority
+
+`.concord/state.md` is the only active machine state. Its YAML frontmatter is the machine-readable source; the Markdown body is a runtime-generated human projection of that same frontmatter. Never parse the body to make workflow decisions and never hand-edit either section.
+
+`.concord/state.json` is only a legacy migration source. If it exists without active `state.md`, migrate it to `.concord/state.md` and retain a timestamped backup. If both active sources exist, stop and resolve the conflict. Do not continue using JSON after migration.
+
+Use the installed deterministic runtime, normally `~/.codex/concord/runtime/concord_runtime_cli.py`:
 
 ```text
-python ~/.codex/concord/runtime/concord_runtime_cli.py state migrate .concord/state.md .concord/state.json
+python <runtime> state init .concord/state.md
+python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<seq>_<name>_UNCLASSIFIED"
+python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state read .concord/state.md
+python <runtime> state next-action .concord/state.md
 ```
 
-Only the main session may call runtime write operations. Agents must not edit `.concord/state.json` directly.
+Every write uses the revision returned by the immediately preceding runtime read/write as `--expected-revision`. On a conflict, reread and recompute; never overwrite concurrent state.
 
-## Review Reports
+Only the main session may run state write operations. Agent messages must include the requirement GUID and directory, but agents return results to the main session instead of writing state.
 
-`code-reviewer` is read-only and returns findings only. The main session writes those findings to `04代码审核/00代码审核报告.md` when a requirement path exists.
+## Spawn Transaction
+
+For every `state next-action` result with `kind: spawn`, the main session must:
+
+1. Read current state and verify the focused GUID, phase, revision, and absence of an active lock.
+2. Resolve the role model.
+3. Acquire an operation lock before `spawn_agent`:
+
+   ```text
+   python <runtime> state lock acquire .concord/state.md <GUID> --expected-revision <REV> --owner main-session --role <ROLE> --command "<summary>"
+   ```
+
+4. Call `spawn_agent` only after lock acquisition succeeds. Pass the GUID, `docs/concord/<seq>_<name>_<tier>` directory, role scope, expected artifacts, intent lock, and hard constraints.
+5. When the agent returns, validate its result and artifacts. Append a structured event. Then apply the appropriate pending operation and/or legal phase transition through the runtime. Every write while the lock is active must pass the exact `--operation-id`; a missing or different ID is rejected. A decision point must be represented by structured `pending`; an accepted continuation clears pending before advancing. Use the fresh revision after every operation.
+6. Release the exact operation ID only after result processing is durable:
+
+   ```text
+   python <runtime> state lock release .concord/state.md <OPERATION_ID> --expected-revision <REV>
+   ```
+
+7. Run `state next-action` again. Spawn the returned role, ask the pending question, report a block, or finish according to `kind`.
+
+If spawning fails, append a failure or blocked event, set structured blocked pending when user action is required, and release the lock. Never leave an unexplained lock behind. Do not release another operation's lock. Recover an expired lock only with its exact ID and a recorded reason:
+
+```text
+python <runtime> state lock recover .concord/state.md <OPERATION_ID> --expected-revision <REV> --reason "<reason>"
+```
+
+## Roles And Lifecycle
+
+The complete role chain is:
+
+```text
+planner -> plan-reviewer -> implementer -> code-reviewer -> summarizer
+```
+
+- `planner` clarifies the request, classifies `S/M/L/XL`, records boundaries, and establishes the intent lock.
+- `plan-reviewer` produces/reviews the technical plan, hard constraints, tasks, tests, risks, dependencies, and acceptance criteria.
+- `implementer` reads the intent lock and confirmed tasks, changes only the delegated scope, verifies each task, and returns results without state writes.
+- `code-reviewer` is read-only and returns findings; it does not modify files or state.
+- `summarizer` records achieved outcomes, verification evidence, remaining risks, and archive-ready history.
+
+The deterministic phase route is:
+
+```text
+REQUIREMENT_CLARIFICATION -> REQUIREMENT_CONFIRMED -> TECHNICAL_PLAN
+-> PLAN_REVIEW -> READY_TO_IMPLEMENT -> IMPLEMENTING -> CODE_REVIEW
+-> COMPLETED -> ARCHIVED
+```
+
+Tier paths may skip phases as defined by the runtime, but role ownership and `state next-action` remain authoritative. Never improvise a role based only on prose.
+
+## Review Orchestration
+
+Objective facts and hard constraints take precedence over agreement. Reviewer consensus cannot override verified evidence, the intent lock, acceptance criteria, or an explicit constraint.
+
+Plan review is staged: the primary plan reviewer writes the plan first, then the main session requests parallel read-only secondary reviews from the other configured models. Secondary reviewers return findings only and must not edit the primary plan. The main session must validate cited evidence before merging findings, discard unsupported claims, deduplicate equivalent findings, and use a set-union merge so a valid minority finding is not erased by majority agreement. After corrections, repeat review as needed, with a maximum of three plan-review rounds. If a reviewer invocation fails, retry once; after the retry fails, block with an incomplete review. Every configured reviewer must complete.
+
+All code reviews run in parallel and remain read-only. Apply the same retry-once, evidence validation, deduplication, and set-union merge rules before deciding whether review passed. Conflicting findings are resolved by evidence and hard constraints, not by vote or model seniority.
+
+Resolve review pools with `model role <review-role>` or `model spawn <review-role> <task>`. The legacy object form preserves the singular response; an explicitly configured array returns `profiles` or `requests`, even with one member. Hold one operation lock for the complete batch, spawn the returned requests concurrently, then write their structured results to a JSON array and aggregate them deterministically:
+
+```text
+python <runtime> review aggregate --input <reviews.json> --expected-reviewer <ID> [--expected-reviewer <ID> ...]
+```
+
+Pass one stable ID for every configured reviewer; this argument is mandatory. Each actionable finding must include `severity`, `title`, `body`, repository-relative `file`, and a positive 1-based `line`. Missing or unexpected reviewer results must not pass silently. `kind: retry` requires one retry of the named reviewers. `reason: incomplete_review` blocks the workflow. `kind: blocked` with blocker/major findings returns to plan correction or serial implementation. `kind: pass` may retain minor findings but permits the next workflow action.
+
+Implementation remains serial: use one implementer at a time, including correction work triggered by review. Do not run product-code implementers in parallel.
+
+## Git Confirmation
+
+After code review passes and verification evidence is current, persist the passed aggregate result, complete reviewer set, and reviewed diff fingerprint with `state review record`. This creates the machine-enforced `review_gate`; a commit proposal with another fingerprint is rejected. Read the merged project configuration and use its configured document language to show a Conventional Commit suggestion of 50 characters or fewer and list the current requirement files proposed for the commit. Fixed commit types remain `feat/fix/refactor/docs/test/chore/build/ci/perf/style/revert`; the summary follows `language: cn|en`.
+
+Inspect only files attributed to the focused requirement, then persist the exact proposal before asking the user:
+
+```text
+python <runtime> git inspect <project-root> --file <PATH> [--file <PATH> ...]
+python <runtime> state review record .concord/state.md <GUID> --expected-revision <REV> --input <aggregate.json> --expected-reviewer <ID> --diff-fingerprint <SHA256> --operation-id <OPERATION_ID>
+python <runtime> state commit propose .concord/state.md <GUID> --expected-revision <REV> --input <proposal.json> --operation-id <OPERATION_ID>
+```
+
+Show the message and A/M/D/R file list. Wait for explicit user confirmation, a replacement valid message, or a skip. On confirmation, use the stored fingerprint and exact file list:
+
+```text
+python <runtime> git execute <project-root> --message "<message>" --expected-fingerprint <SHA256> --file <PATH> [--file <PATH> ...]
+python <runtime> state commit record .concord/state.md <GUID> --expected-revision <REV> --commit-hash <HASH>
+```
+
+If the user skips, run `state commit skip ... --reason <reason>`. A changed fingerprint requires code review again. Unrelated staged files block automatic commit. Commit only the confirmed current-requirement files and preserve unrelated worktree changes. `record` and `skip` atomically enter `COMPLETED`, so `state next-action` returns the summarizer; generic transition cannot bypass this gate. Never push automatically.
+
+## Decision Points
+
+- **DP1**: after planner requirement clarification. Confirm intent, scope, non-goals, tier, and acceptance understanding.
+- **DP2**: after technical planning/review. Confirm architecture, affected files, dependencies, risks, hard constraints, test plan, and acceptance criteria.
+- **DP3**: at `READY_TO_IMPLEMENT`. Obtain explicit permission for implementer to modify product code.
+- **DP4**: during L/XL implementation, after each 3-5 task batch. Report completed tasks, verification, hard constraints, and next batch; continue only after plain-language confirmation.
+
+At a decision point, set structured decision pending and return the exact question. The user's next plain-language answer resolves that pending state. Do not treat maintenance commands as decision confirmations and do not run the full lifecycle through an unresolved decision point.
+
+## Project And Requirement Documents
+
+`docs/concord/CONCORD.md` is the project-level archive. Requirement artifacts live at `docs/concord/<seq>_<name>_<tier>/...`. GUID is the immutable identity used for state, delegation, events, and commit association; the directory name is mutable display metadata.
+
+If an implementation needs an external project, first read its shareable declaration in `docs/concord/CONCORD.md`, resolve the key through merged project configuration, and read the external source in place. Do not copy it into the current repository and do not write absolute local paths into committed documents.

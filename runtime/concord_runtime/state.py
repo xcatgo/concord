@@ -1,17 +1,19 @@
-"""Deterministic JSON state runtime for Concord workflows."""
+"""Deterministic Markdown state runtime for Concord workflows."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import time
 import uuid
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 PHASES = {
     "REQUIREMENT_CLARIFICATION",
@@ -81,9 +83,34 @@ CHINESE_PHASES = {
     "已归档": "ARCHIVED",
 }
 
+SPAWN_ROLES = {
+    "REQUIREMENT_CLARIFICATION": "planner",
+    "REQUIREMENT_CONFIRMED": "plan-reviewer",
+    "TECHNICAL_PLAN": "plan-reviewer",
+    "PLAN_REVIEW": "plan-reviewer",
+    "IMPLEMENTING": "implementer",
+    "CODE_REVIEW": "code-reviewer",
+    "COMPLETED": "summarizer",
+}
+
+LOCK_FIELDS = {
+    "id",
+    "owner",
+    "role",
+    "requirement_guid",
+    "phase",
+    "command",
+    "created_at",
+    "expires_at",
+}
+
+
+def _now_datetime() -> datetime:
+    return datetime.now(timezone.utc).astimezone()
+
 
 def _now() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return _now_datetime().isoformat(timespec="seconds")
 
 
 def initial_state() -> dict[str, Any]:
@@ -91,8 +118,9 @@ def initial_state() -> dict[str, Any]:
         "version": STATE_VERSION,
         "revision": 0,
         "focus_requirement": None,
+        "operation_lock": None,
         "requirements": [],
-        "log": [],
+        "events": [],
     }
 
 
@@ -110,19 +138,28 @@ def new_requirement(name: str, tier: str, directory: str, guid: str | None = Non
         "tier": tier,
         "phase": "REQUIREMENT_CLARIFICATION",
         "directory": directory.replace("\\", "/"),
+        "review_gate": None,
         "pending": None,
         "created_at": now,
         "last_updated": now,
     }
 
 
+def _parse_timestamp(value: str, field: str) -> datetime:
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be an ISO 8601 timestamp") from exc
+
+
 def validate_state(state: dict[str, Any]) -> None:
     if not isinstance(state, dict):
-        raise ValueError("state must be a JSON object")
+        raise ValueError("state must be a mapping")
     if state.get("version") != STATE_VERSION:
         raise ValueError(f"unsupported state version {state.get('version')!r}")
     if not isinstance(state.get("revision"), int) or state["revision"] < 0:
         raise ValueError("revision must be a non-negative integer")
+
     requirements = state.get("requirements")
     if not isinstance(requirements, list):
         raise ValueError("requirements must be a list")
@@ -130,51 +167,378 @@ def validate_state(state: dict[str, Any]) -> None:
     seen_seqs: set[str] = set()
     for item in requirements:
         if not isinstance(item, dict):
-            raise ValueError("requirement entries must be objects")
+            raise ValueError("requirement entries must be mappings")
         guid = str(item.get("guid", ""))
         seq = str(item.get("seq", ""))
         tier = item.get("tier")
         phase = item.get("phase")
-        if not guid:
-            raise ValueError("requirement guid is required")
         try:
-            uuid.UUID(guid)
+            parsed_guid = uuid.UUID(guid)
         except ValueError as exc:
             raise ValueError(f"invalid requirement guid {guid!r}") from exc
-        if guid in seen_guids:
-            raise ValueError(f"duplicate requirement guid {guid}")
-        if seq in seen_seqs:
-            raise ValueError(f"duplicate requirement seq {seq}")
+        if parsed_guid.version != 4 or str(parsed_guid) != guid:
+            raise ValueError(f"requirement guid must be a canonical UUID v4: {guid!r}")
+        if guid in seen_guids or seq in seen_seqs:
+            raise ValueError(f"duplicate requirement guid or seq: {guid} / {seq}")
         seen_guids.add(guid)
         seen_seqs.add(seq)
-        if tier not in TIER_PATHS:
+        if tier == "UNCLASSIFIED":
+            if phase != "REQUIREMENT_CLARIFICATION":
+                raise ValueError("unclassified requirements must remain in clarification")
+        elif tier not in TIER_PATHS:
             raise ValueError(f"invalid tier {tier!r}")
-        if phase not in PHASES:
-            raise ValueError(f"invalid phase {phase!r}")
-        if phase not in TIER_PATHS[tier]:
+        elif phase not in PHASES or phase not in TIER_PATHS[tier]:
             raise ValueError(f"phase {phase!r} is not valid for tier {tier!r}")
         if not item.get("directory"):
             raise ValueError("requirement directory is required")
+        review_gate = item.get("review_gate")
+        if review_gate is not None:
+            required_gate = {
+                "status", "expected_reviewers", "completed_reviewers",
+                "diff_fingerprint", "reviewed_at",
+            }
+            if not isinstance(review_gate, dict) or set(review_gate) != required_gate:
+                raise ValueError("review_gate has invalid fields")
+            expected_reviewers = review_gate["expected_reviewers"]
+            completed_reviewers = review_gate["completed_reviewers"]
+            if (
+                review_gate["status"] != "pass"
+                or not isinstance(expected_reviewers, list)
+                or not expected_reviewers
+                or any(not isinstance(value, str) or not value for value in expected_reviewers)
+                or len(set(expected_reviewers)) != len(expected_reviewers)
+                or not isinstance(completed_reviewers, list)
+                or sorted(completed_reviewers) != sorted(expected_reviewers)
+            ):
+                raise ValueError("review_gate requires every expected reviewer to pass")
+            if not re.fullmatch(r"[0-9a-f]{64}", str(review_gate["diff_fingerprint"])):
+                raise ValueError("review_gate diff_fingerprint must be SHA-256")
+            _parse_timestamp(review_gate["reviewed_at"], "review_gate.reviewed_at")
+        pending = item.get("pending")
+        if pending is not None:
+            if not isinstance(pending, dict) or pending.get("type") not in {
+                "decision",
+                "blocked",
+                "rollback",
+                "git_commit",
+            }:
+                raise ValueError("pending must be a decision, blocked, rollback, git_commit, or null")
+            if pending["type"] == "decision":
+                if pending.get("decision_point") not in {"DP1", "DP2", "DP3", "DP4"}:
+                    raise ValueError("decision pending requires decision_point DP1-DP4")
+                if not pending.get("question"):
+                    raise ValueError("decision pending requires a question")
+            if pending["type"] == "blocked" and not pending.get("reason"):
+                raise ValueError("blocked pending requires a reason")
+            if pending["type"] == "rollback" and not all(
+                pending.get(key) for key in ("from", "to", "reason")
+            ):
+                raise ValueError("rollback pending requires from, to, and reason")
+            if pending["type"] == "git_commit":
+                required = {
+                    "language", "message", "files", "diff_fingerprint",
+                    "generated_at", "question",
+                }
+                if not required.issubset(pending):
+                    raise ValueError("git_commit pending is missing required fields")
+                if pending["language"] not in {"cn", "en"}:
+                    raise ValueError("git_commit language must be cn or en")
+                message = pending["message"]
+                conventional = re.fullmatch(
+                    r"(?:feat|fix|refactor|docs|test|chore|build|ci|perf|style|revert)"
+                    r"(?:\([a-z0-9._/-]+\))?: \S(?:.*\S)?",
+                    message if isinstance(message, str) else "",
+                )
+                if (
+                    not conventional
+                    or len(message) > 50
+                    or "\n" in message
+                    or "\r" in message
+                    or message.endswith((".", "。"))
+                ):
+                    raise ValueError("git_commit message must be a one-line Conventional Commit <= 50 characters")
+                files = pending["files"]
+                if not isinstance(files, list) or not files:
+                    raise ValueError("git_commit files must be a non-empty list")
+                for file in files:
+                    allowed_fields = {"path", "status"}
+                    if isinstance(file, dict) and file.get("status") == "R":
+                        allowed_fields.add("source")
+                    if (
+                        not isinstance(file, dict)
+                        or set(file) != allowed_fields
+                        or not isinstance(file["path"], str)
+                        or file["status"] not in {"A", "M", "D", "R"}
+                        or (file["status"] == "R" and not isinstance(file.get("source"), str))
+                    ):
+                        raise ValueError("git_commit files require path and A/M/D/R status")
+                fingerprint = pending["diff_fingerprint"]
+                if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+                    raise ValueError("git_commit diff_fingerprint must be SHA-256")
+                _parse_timestamp(pending["generated_at"], "git_commit.generated_at")
+                if not isinstance(pending["question"], str) or not pending["question"].strip():
+                    raise ValueError("git_commit question is required")
+
     focus = state.get("focus_requirement")
     if focus is not None and focus not in seen_guids:
         raise ValueError(f"focus requirement {focus!r} does not exist")
 
+    lock = state.get("operation_lock")
+    if lock is not None:
+        if not isinstance(lock, dict) or not LOCK_FIELDS.issubset(lock):
+            raise ValueError("operation_lock is missing required fields")
+        if lock["requirement_guid"] not in seen_guids:
+            raise ValueError("operation_lock references an unknown requirement")
+        _parse_timestamp(lock["created_at"], "operation_lock.created_at")
+        _parse_timestamp(lock["expires_at"], "operation_lock.expires_at")
+
+    events = state.get("events")
+    if not isinstance(events, list) or any(not isinstance(event, dict) for event in events):
+        raise ValueError("events must be a list of mappings")
+
+
+def _scalar_text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _emit_mapping(value: dict[str, Any], indent: int = 0) -> list[str]:
+    lines: list[str] = []
+    prefix = " " * indent
+    for key, item in value.items():
+        if isinstance(item, dict) and item:
+            lines.append(f"{prefix}{key}:")
+            lines.extend(_emit_mapping(item, indent + 2))
+        elif isinstance(item, list) and item:
+            lines.append(f"{prefix}{key}:")
+            lines.extend(_emit_list(item, indent + 2))
+        else:
+            lines.append(f"{prefix}{key}: {_scalar_text(item)}")
+    return lines
+
+
+def _emit_list(value: list[Any], indent: int) -> list[str]:
+    lines: list[str] = []
+    prefix = " " * indent
+    for item in value:
+        if isinstance(item, dict) and item:
+            first_key = next(iter(item))
+            first_value = item[first_key]
+            if not isinstance(first_value, (dict, list)) or not first_value:
+                lines.append(f"{prefix}- {first_key}: {_scalar_text(first_value)}")
+                lines.extend(_emit_mapping({key: value for key, value in item.items() if key != first_key}, indent + 2))
+            else:
+                lines.append(f"{prefix}-")
+                lines.extend(_emit_mapping(item, indent + 2))
+        elif isinstance(item, dict):
+            lines.append(f"{prefix}- {{}}")
+        elif isinstance(item, list):
+            lines.append(f"{prefix}-")
+            lines.extend(_emit_list(item, indent + 2))
+        else:
+            lines.append(f"{prefix}- {_scalar_text(item)}")
+    return lines
+
+
+def _parse_scalar(value: str) -> Any:
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        return value.strip().strip('"').strip("'")
+
+
+def _frontmatter_lines(text: str) -> list[tuple[int, str]]:
+    if not text.startswith("---\n"):
+        raise ValueError("state.md is missing YAML frontmatter")
+    end = text.find("\n---\n", 4)
+    if end < 0:
+        raise ValueError("state.md frontmatter is not closed")
+    parsed: list[tuple[int, str]] = []
+    for raw in text[4:end].splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent % 2:
+            raise ValueError("state.md frontmatter indentation must use two spaces")
+        parsed.append((indent, raw.strip()))
+    return parsed
+
+
+def _parse_node(lines: list[tuple[int, str]], index: int, indent: int) -> tuple[Any, int]:
+    if index >= len(lines) or lines[index][0] != indent:
+        raise ValueError("invalid state.md frontmatter indentation")
+    if lines[index][1].startswith("-"):
+        result: list[Any] = []
+        while index < len(lines) and lines[index][0] == indent and lines[index][1].startswith("-"):
+            token = lines[index][1][1:].strip()
+            index += 1
+            if token and ":" in token and not token.startswith(('"', "'")):
+                key, raw_value = token.split(":", 1)
+                item: dict[str, Any] = {key: _parse_scalar(raw_value.strip())}
+                if index < len(lines) and lines[index][0] == indent + 2:
+                    child, index = _parse_node(lines, index, indent + 2)
+                    if not isinstance(child, dict):
+                        raise ValueError("list mapping continuation must be a mapping")
+                    item.update(child)
+                result.append(item)
+            elif token:
+                result.append(_parse_scalar(token))
+            elif index < len(lines) and lines[index][0] == indent + 2:
+                child, index = _parse_node(lines, index, indent + 2)
+                result.append(child)
+            else:
+                result.append(None)
+        return result, index
+
+    result_map: dict[str, Any] = {}
+    while index < len(lines) and lines[index][0] == indent and not lines[index][1].startswith("-"):
+        token = lines[index][1]
+        if ":" not in token:
+            raise ValueError(f"invalid state.md frontmatter line {token!r}")
+        key, raw_value = token.split(":", 1)
+        index += 1
+        if raw_value.strip():
+            result_map[key] = _parse_scalar(raw_value.strip())
+        elif index < len(lines) and lines[index][0] == indent + 2:
+            child, index = _parse_node(lines, index, indent + 2)
+            result_map[key] = child
+        else:
+            result_map[key] = None
+    return result_map, index
+
+
+def _parse_frontmatter(text: str) -> dict[str, Any]:
+    lines = _frontmatter_lines(text)
+    if not lines:
+        raise ValueError("state.md frontmatter is empty")
+    state, index = _parse_node(lines, 0, 0)
+    if index != len(lines) or not isinstance(state, dict):
+        raise ValueError("state.md frontmatter has trailing or invalid content")
+    return state
+
+
+def _render_body(state: dict[str, Any]) -> str:
+    focused = None
+    if state["focus_requirement"]:
+        focused = next(
+            (item for item in state["requirements"] if item["guid"] == state["focus_requirement"]),
+            None,
+        )
+    lines = ["# Concord State", "", "> Generated by Concord runtime. Edit through runtime commands.", "", "## Current Focus", ""]
+    if focused:
+        lines.extend(
+            [
+                f"- Requirement: {focused['seq']} {focused['name']} ({focused['tier']})",
+                f"- Phase: {focused['phase']}",
+                f"- GUID: `{focused['guid']}`",
+                f"- Next: {_pending_summary(focused.get('pending'))}",
+            ]
+        )
+    else:
+        lines.append("No focused requirement.")
+    lines.extend(["", "## Operation Lock", ""])
+    lock = state.get("operation_lock")
+    if lock:
+        lines.append(f"- `{lock['role']}` by `{lock['owner']}` until {lock['expires_at']} (`{lock['id']}`)")
+    else:
+        lines.append("No active operation.")
+    lines.extend(["", "## Requirements", "", "| Seq | Name | Tier | Phase | Pending |", "|---|---|---|---|---|"])
+    for item in state["requirements"]:
+        lines.append(
+            f"| {item['seq']} | {item['name']} | {item['tier']} | {item['phase']} | {_pending_summary(item.get('pending'))} |"
+        )
+    if not state["requirements"]:
+        lines.append("| - | - | - | - | - |")
+    lines.extend(["", "## Event Log", ""])
+    for event in reversed(state["events"]):
+        artifacts = ", ".join(event.get("artifacts", []))
+        suffix = f" [{artifacts}]" if artifacts else ""
+        lines.append(
+            f"- {event.get('at', '')} `{event.get('actor', 'main-session')}` "
+            f"**{event.get('action', 'event')}**: {event.get('summary', '')}{suffix}"
+        )
+    if not state["events"]:
+        lines.append("No events recorded.")
+    return "\n".join(lines) + "\n"
+
+
+def _pending_summary(pending: dict[str, Any] | None) -> str:
+    if not pending:
+        return "-"
+    if pending.get("type") == "decision":
+        return f"{pending.get('decision_point', 'decision')}: {pending.get('question', '')}"
+    return str(pending.get("reason") or pending.get("required_action") or pending.get("type"))
+
+
+def _serialize_state(state: dict[str, Any]) -> str:
+    frontmatter = "\n".join(_emit_mapping(state))
+    return f"---\n{frontmatter}\n---\n\n{_render_body(state)}"
+
 
 def load_state(path: str | os.PathLike[str]) -> dict[str, Any]:
-    state = json.loads(Path(path).read_text(encoding="utf-8"))
+    state = _parse_frontmatter(Path(path).read_text(encoding="utf-8"))
     validate_state(state)
     return state
 
 
-def _replace_json(path: Path, state: dict[str, Any]) -> None:
+def _replace_state(path: Path, state: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}")
-    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
-        json.dump(state, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
+    try:
+        with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(_serialize_state(state))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+@contextmanager
+def _state_write_lock(path: Path, timeout_seconds: float = 5.0):
+    lock_path = path.with_name(f".{path.name}.write-lock")
+    token = str(uuid.uuid4())
+    deadline = time.monotonic() + timeout_seconds
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("a+b")
+    acquired = False
+    try:
+        while not acquired:
+            try:
+                handle.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise ValueError(f"state write lock is busy: {lock_path}")
+                time.sleep(0.01)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(json.dumps({"pid": os.getpid(), "token": token}).encode("utf-8"))
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, path)
+        yield
+    finally:
+        try:
+            if acquired:
+                handle.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
 
 def write_state(
@@ -183,13 +547,23 @@ def write_state(
     expected_revision: int | None = None,
 ) -> dict[str, Any]:
     target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _state_write_lock(target):
+        return _write_state_locked(target, state, expected_revision)
+
+
+def _write_state_locked(
+    target: Path,
+    state: dict[str, Any],
+    expected_revision: int | None,
+) -> dict[str, Any]:
     current_revision = load_state(target)["revision"] if target.exists() else state.get("revision", 0)
     if expected_revision is not None and current_revision != expected_revision:
         raise ValueError(f"revision conflict: expected {expected_revision}, found {current_revision}")
-    next_state = json.loads(json.dumps(state))
+    next_state = json.loads(json.dumps(state, ensure_ascii=False))
     next_state["revision"] = current_revision + 1
     validate_state(next_state)
-    _replace_json(target, next_state)
+    _replace_state(target, next_state)
     return next_state
 
 
@@ -200,8 +574,408 @@ def _find_requirement(state: dict[str, Any], guid: str) -> dict[str, Any]:
     raise ValueError(f"requirement {guid!r} does not exist")
 
 
-def _event(kind: str, guid: str, **details: Any) -> dict[str, Any]:
-    return {"at": _now(), "type": kind, "guid": guid, **details}
+def _require_operation_access(
+    state: dict[str, Any], guid: str | None, operation_id: str | None
+) -> None:
+    lock = state.get("operation_lock")
+    if lock is None:
+        if operation_id is not None:
+            raise ValueError("operation id was provided but no operation lock is active")
+        return
+    if operation_id != lock["id"]:
+        raise ValueError("the exact active operation id is required for this state write")
+    if guid is not None and lock["requirement_guid"] != guid:
+        raise ValueError("operation lock belongs to a different requirement")
+
+
+def add_requirement(
+    path: str | os.PathLike[str],
+    name: str,
+    tier: str,
+    directory: str,
+    expected_revision: int,
+    guid: str | None = None,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, None, operation_id)
+    item = new_requirement(name, tier, directory, guid)
+    state["requirements"].append(item)
+    state["focus_requirement"] = item["guid"]
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": item["guid"],
+            "actor": "main-session",
+            "phase": item["phase"],
+            "action": "requirement-added",
+            "summary": f"Registered and focused requirement {item['seq']} {item['name']}",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def set_focus(
+    path: str | os.PathLike[str], guid: str, expected_revision: int,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _find_requirement(state, guid)
+    _require_operation_access(state, guid, operation_id)
+    state["focus_requirement"] = guid
+    return write_state(path, state, expected_revision)
+
+
+def set_requirement_tier(
+    path: str | os.PathLike[str],
+    guid: str,
+    tier: str,
+    directory: str,
+    expected_revision: int,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if tier not in TIER_PATHS:
+        raise ValueError(f"invalid tier {tier!r}")
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    item = _find_requirement(state, guid)
+    if item["phase"] != "REQUIREMENT_CLARIFICATION":
+        raise ValueError("requirement tier can only be set during clarification")
+    previous = item["tier"]
+    item["tier"] = tier
+    item["directory"] = directory.replace("\\", "/")
+    item["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": item["phase"],
+            "action": "requirement-classified",
+            "summary": f"{previous} -> {tier}",
+            "artifacts": [item["directory"]],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def append_event(
+    path: str | os.PathLike[str],
+    guid: str | None,
+    expected_revision: int,
+    actor: str,
+    action: str,
+    summary: str,
+    artifacts: list[str] | None = None,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if guid is not None:
+        _find_requirement(state, guid)
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": actor,
+            "phase": _find_requirement(state, guid)["phase"] if guid else None,
+            "action": action,
+            "summary": summary,
+            "artifacts": artifacts or [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def set_pending(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    pending: dict[str, Any],
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    item = _find_requirement(state, guid)
+    item["pending"] = pending
+    item["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def clear_pending(
+    path: str | os.PathLike[str], guid: str, expected_revision: int,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    item = _find_requirement(state, guid)
+    item["pending"] = None
+    item["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def record_review_gate(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    result: dict[str, Any],
+    expected_reviewers: list[str],
+    diff_fingerprint: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    item = _find_requirement(state, guid)
+    if item["phase"] != "CODE_REVIEW":
+        raise ValueError("review gate can only be recorded during code review")
+    expected = sorted(expected_reviewers)
+    completed = sorted(result.get("completed_reviewers", []))
+    if result.get("kind") != "pass":
+        raise ValueError("only a passed aggregate review can open the review gate")
+    if not expected or len(set(expected)) != len(expected) or completed != expected:
+        raise ValueError("every expected reviewer must complete before review passes")
+    if any(
+        finding.get("severity") in {"blocker", "major"}
+        for finding in result.get("findings", [])
+    ):
+        raise ValueError("blocking review findings cannot open the review gate")
+    if not re.fullmatch(r"[0-9a-f]{64}", diff_fingerprint):
+        raise ValueError("review diff_fingerprint must be SHA-256")
+    item["review_gate"] = {
+        "status": "pass",
+        "expected_reviewers": expected,
+        "completed_reviewers": completed,
+        "diff_fingerprint": diff_fingerprint,
+        "reviewed_at": _now(),
+    }
+    item["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def propose_git_commit(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    proposal: dict[str, Any],
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    item = _find_requirement(state, guid)
+    if item["phase"] != "CODE_REVIEW":
+        raise ValueError("git commit can only be proposed after code review")
+    if item.get("pending") is not None:
+        raise ValueError("requirement already has a pending action")
+    gate = item.get("review_gate")
+    if not isinstance(gate, dict) or gate.get("status") != "pass":
+        raise ValueError("git commit proposal requires passed code review")
+    if proposal.get("diff_fingerprint") != gate.get("diff_fingerprint"):
+        raise ValueError("git commit proposal does not match the reviewed diff")
+    item["pending"] = {**proposal, "type": "git_commit"}
+    item["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def record_git_commit(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    commit_hash: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit_hash):
+        raise ValueError("commit hash must be a full SHA-1 or SHA-256")
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    item = _find_requirement(state, guid)
+    pending = item.get("pending")
+    if not isinstance(pending, dict) or pending.get("type") != "git_commit":
+        raise ValueError("no git_commit proposal is pending")
+    if item["phase"] != "CODE_REVIEW":
+        raise ValueError("git commit can only be recorded during code review")
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": item["phase"],
+            "action": "git-commit-recorded",
+            "summary": pending["message"],
+            "artifacts": [file["path"] for file in pending["files"]],
+            "details": {
+                "commit_hash": commit_hash,
+                "language": pending["language"],
+                "files": pending["files"],
+            },
+        }
+    )
+    item["pending"] = None
+    item["phase"] = "COMPLETED"
+    item["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def skip_git_commit(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    reason: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if not reason.strip():
+        raise ValueError("git commit skip reason is required")
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    item = _find_requirement(state, guid)
+    pending = item.get("pending")
+    if not isinstance(pending, dict) or pending.get("type") != "git_commit":
+        raise ValueError("no git_commit proposal is pending")
+    if item["phase"] != "CODE_REVIEW":
+        raise ValueError("git commit can only be skipped during code review")
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": item["phase"],
+            "action": "git-commit-skipped",
+            "summary": reason,
+            "artifacts": [],
+            "details": {"message": pending["message"], "files": pending["files"]},
+        }
+    )
+    item["pending"] = None
+    item["phase"] = "COMPLETED"
+    item["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def _lock_is_expired(lock: dict[str, Any]) -> bool:
+    expires = _parse_timestamp(lock["expires_at"], "operation_lock.expires_at")
+    now = _now_datetime()
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=now.tzinfo)
+    return expires <= now
+
+
+def acquire_lock(
+    path: str | os.PathLike[str],
+    expected_revision: int,
+    owner: str,
+    role: str,
+    guid: str,
+    command: str,
+    ttl_seconds: int = 900,
+) -> dict[str, Any]:
+    if ttl_seconds <= 0:
+        raise ValueError("lock ttl_seconds must be positive")
+    state = load_state(path)
+    item = _find_requirement(state, guid)
+    existing = state.get("operation_lock")
+    if existing:
+        if _lock_is_expired(existing):
+            raise ValueError(f"operation lock {existing['id']} expired; explicit recovery is required")
+        raise ValueError(f"operation lock {existing['id']} is already active")
+    created = _now_datetime()
+    state["operation_lock"] = {
+        "id": str(uuid.uuid4()),
+        "owner": owner,
+        "role": role,
+        "requirement_guid": guid,
+        "phase": item["phase"],
+        "command": command,
+        "created_at": created.isoformat(timespec="seconds"),
+        "expires_at": (created + timedelta(seconds=ttl_seconds)).isoformat(timespec="seconds"),
+    }
+    return write_state(path, state, expected_revision)
+
+
+def release_lock(
+    path: str | os.PathLike[str],
+    expected_revision: int,
+    operation_id: str,
+) -> dict[str, Any]:
+    state = load_state(path)
+    lock = state.get("operation_lock")
+    if lock is None:
+        raise ValueError("no operation lock is active")
+    if lock["id"] != operation_id:
+        raise ValueError(f"operation lock id mismatch: expected {lock['id']}, found {operation_id}")
+    state["operation_lock"] = None
+    return write_state(path, state, expected_revision)
+
+
+def recover_lock(
+    path: str | os.PathLike[str],
+    expected_revision: int,
+    operation_id: str,
+    reason: str,
+) -> dict[str, Any]:
+    if not reason.strip():
+        raise ValueError("lock recovery reason is required")
+    state = load_state(path)
+    lock = state.get("operation_lock")
+    if lock is None:
+        raise ValueError("no operation lock is active")
+    if lock["id"] != operation_id:
+        raise ValueError(f"operation lock id mismatch: expected {lock['id']}, found {operation_id}")
+    if not _lock_is_expired(lock):
+        raise ValueError("active operation lock cannot be recovered before expiry")
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": lock["requirement_guid"],
+            "actor": "main-session",
+            "phase": lock["phase"],
+            "action": "operation-lock-recovered",
+            "summary": reason,
+            "artifacts": [],
+            "details": {"operation_lock": lock},
+        }
+    )
+    state["operation_lock"] = None
+    return write_state(path, state, expected_revision)
+
+
+def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[str, Any]:
+    state = load_state(state_or_path) if not isinstance(state_or_path, dict) else state_or_path
+    validate_state(state)
+    if state.get("operation_lock"):
+        lock = state["operation_lock"]
+        return {
+            "kind": "blocked",
+            "reason": "stale_operation_lock" if _lock_is_expired(lock) else "operation_in_progress",
+            "operation_lock": lock,
+            "recoverable": _lock_is_expired(lock),
+        }
+    if not state["focus_requirement"]:
+        return {"kind": "wait_user", "question": "Describe a requirement to start Concord."}
+    item = _find_requirement(state, state["focus_requirement"])
+    if item.get("pending"):
+        pending = item["pending"]
+        if pending["type"] == "blocked":
+            return {"kind": "blocked", **pending, "requirement_guid": item["guid"]}
+        return {"kind": "wait_user", **pending, "requirement_guid": item["guid"]}
+    if item["phase"] == "ARCHIVED":
+        return {"kind": "complete", "requirement_guid": item["guid"]}
+    if item["phase"] == "READY_TO_IMPLEMENT":
+        return {
+            "kind": "wait_user",
+            "decision_point": "DP3",
+            "question": "Confirm that the implementer may modify product code.",
+            "requirement_guid": item["guid"],
+        }
+    role = SPAWN_ROLES[item["phase"]]
+    return {
+        "kind": "spawn",
+        "role": role,
+        "phase": item["phase"],
+        "requirement_guid": item["guid"],
+        "directory": item["directory"],
+    }
 
 
 def transition(
@@ -209,20 +983,39 @@ def transition(
     guid: str,
     target_phase: str,
     expected_revision: int,
+    operation_id: str | None = None,
 ) -> dict[str, Any]:
     state = load_state(path)
     if state["revision"] != expected_revision:
         raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
     item = _find_requirement(state, guid)
+    _require_operation_access(state, guid, operation_id)
+    if item["tier"] == "UNCLASSIFIED":
+        raise ValueError("requirement tier must be classified before transition")
     phases = TIER_PATHS[item["tier"]]
     current_index = phases.index(item["phase"])
     if target_phase not in phases or phases.index(target_phase) != current_index + 1:
         raise ValueError(f"illegal transition from {item['phase']} to {target_phase} for tier {item['tier']}")
+    if item["phase"] == "CODE_REVIEW" and target_phase == "COMPLETED":
+        raise ValueError("code review completion requires Git commit confirmation or skip")
+    previous = item["phase"]
     item["phase"] = target_phase
+    if target_phase == "CODE_REVIEW":
+        item["review_gate"] = None
     item["pending"] = None
     item["last_updated"] = _now()
-    state["log"].append(_event("transition", guid, to=target_phase))
-    return write_state(path, state, expected_revision=expected_revision)
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": target_phase,
+            "action": "transition",
+            "summary": f"{previous} -> {target_phase}",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
 
 
 def rollback(
@@ -231,38 +1024,33 @@ def rollback(
     target_phase: str,
     expected_revision: int,
     reason: str,
+    operation_id: str | None = None,
 ) -> dict[str, Any]:
     if not reason.strip():
         raise ValueError("rollback reason is required")
     state = load_state(path)
-    if state["revision"] != expected_revision:
-        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    _require_operation_access(state, guid, operation_id)
     item = _find_requirement(state, guid)
     phases = TIER_PATHS[item["tier"]]
-    if target_phase not in phases:
-        raise ValueError(f"invalid rollback target {target_phase!r}")
-    if phases.index(target_phase) >= phases.index(item["phase"]):
+    if target_phase not in phases or phases.index(target_phase) >= phases.index(item["phase"]):
         raise ValueError(f"rollback target {target_phase} is not earlier than {item['phase']}")
     previous = item["phase"]
     item["phase"] = target_phase
-    item["pending"] = {
-        "type": "rollback",
-        "from": previous,
-        "to": target_phase,
-        "reason": reason,
-    }
+    item["review_gate"] = None
+    item["pending"] = {"type": "rollback", "from": previous, "to": target_phase, "reason": reason}
     item["last_updated"] = _now()
-    state["log"].append(_event("rollback", guid, from_phase=previous, to=target_phase, reason=reason))
-    return write_state(path, state, expected_revision=expected_revision)
-
-
-def _parse_legacy_scalar(value: str) -> str:
-    value = value.strip()
-    if value.startswith('"') and value.endswith('"'):
-        return value[1:-1]
-    if value.startswith("'") and value.endswith("'"):
-        return value[1:-1]
-    return value
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": target_phase,
+            "action": "rollback",
+            "summary": reason,
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
 
 
 def _parse_legacy_state_md(path: Path) -> dict[str, Any]:
@@ -271,58 +1059,257 @@ def _parse_legacy_state_md(path: Path) -> dict[str, Any]:
     requirements: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
     for raw_line in path.read_text(encoding="utf-8").splitlines():
-        if not raw_line.strip() or raw_line.strip().startswith("#"):
-            continue
         stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
         if stripped.startswith("focus_requirement:"):
-            focus = _parse_legacy_scalar(stripped.split(":", 1)[1])
+            focus = str(_parse_scalar(stripped.split(":", 1)[1].strip()))
             continue
         if stripped.startswith("focus_phase:"):
-            focus_phase = _parse_legacy_scalar(stripped.split(":", 1)[1])
+            focus_phase = str(_parse_scalar(stripped.split(":", 1)[1].strip()))
             continue
         if stripped.startswith("- "):
             current = {}
             requirements.append(current)
             stripped = stripped[2:].strip()
-            if ":" not in stripped:
-                continue
         if current is not None and raw_line.startswith(" ") and ":" in stripped:
             key, value = stripped.split(":", 1)
-            current[key.strip()] = _parse_legacy_scalar(value)
+            current[key.strip()] = _parse_scalar(value.strip())
     if not requirements:
         raise ValueError("legacy state.md contains no documented requirements")
     state = initial_state()
     for item in requirements:
-        phase = item.get("phase")
-        if phase in CHINESE_PHASES:
-            item["phase"] = CHINESE_PHASES[phase]
+        item["phase"] = CHINESE_PHASES.get(item.get("phase"), item.get("phase"))
         item.setdefault("pending", None)
         item.setdefault("created_at", _now())
         item["last_updated"] = item.get("last_updated") or item.get("started_at") or _now()
         state["requirements"].append(item)
     state["focus_requirement"] = focus or None
     validate_state(state)
-    if focus_phase:
+    if focus_phase and state["focus_requirement"]:
         expected_phase = CHINESE_PHASES.get(focus_phase, focus_phase)
-        focused = _find_requirement(state, state["focus_requirement"]) if state["focus_requirement"] else None
-        if focused and focused["phase"] != expected_phase:
-            raise ValueError(
-                f"focus_phase mismatch: top-level {expected_phase}, focused requirement {focused['phase']}"
-            )
+        if _find_requirement(state, state["focus_requirement"])["phase"] != expected_phase:
+            raise ValueError("focus_phase does not match the focused requirement")
     return state
 
 
-def migrate_state_md(
-    legacy_path: str | os.PathLike[str],
-    state_json_path: str | os.PathLike[str],
-) -> dict[str, Any]:
-    legacy = Path(legacy_path)
-    target = Path(state_json_path)
-    if target.exists():
-        raise ValueError(f"{target} already exists; refusing to overwrite")
-    state = _parse_legacy_state_md(legacy)
-    migrated = write_state(target, state, expected_revision=0)
+def _backup_name(path: Path) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    backup = legacy.with_name(f"{legacy.name}.migrated-{stamp}")
-    os.replace(legacy, backup)
+    return path.with_name(f"{path.name}.migrated-{stamp}")
+
+
+def _migration_transaction_path(target: Path) -> Path:
+    return target.with_name(f".{target.name}.migration-pending.json")
+
+
+def _atomic_write_json(path: Path, value: dict[str, Any]) -> None:
+    temporary = path.with_name(
+        f".{path.name}.tmp-{os.getpid()}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    )
+    try:
+        with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _state_from_json(source: Path) -> dict[str, Any]:
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    if raw.get("version") != 1:
+        raise ValueError(f"unsupported JSON state version {raw.get('version')!r}")
+    migrated = initial_state()
+    migrated["revision"] = raw.get("revision", 0)
+    migrated["focus_requirement"] = raw.get("focus_requirement")
+    migrated["requirements"] = raw.get("requirements", [])
+    for item in migrated["requirements"]:
+        item.setdefault("pending", None)
+    migrated["events"] = []
+    for event in raw.get("events", raw.get("log", [])):
+        known_keys = {"at", "guid", "requirement_guid", "actor", "phase", "action", "type", "summary", "artifacts", "details"}
+        migrated_event = {
+            "at": event.get("at", _now()),
+            "requirement_guid": event.get("requirement_guid", event.get("guid")),
+            "actor": event.get("actor", "main-session"),
+            "phase": event.get("phase"),
+            "action": event.get("action") or event.get("type", "event"),
+            "summary": event.get("summary") or event.get("reason") or "Migrated from state.json",
+            "artifacts": event.get("artifacts", []),
+        }
+        details = dict(event.get("details") or {})
+        details.update({key: value for key, value in event.items() if key not in known_keys})
+        if details:
+            migrated_event["details"] = details
+        migrated["events"].append(migrated_event)
+    validate_state(migrated)
     return migrated
+
+
+def _validate_transaction_name(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value or Path(value).name != value:
+        raise ValueError(f"invalid state migration {field}")
+    return value
+
+
+def _recover_state_migration_locked(target: Path) -> None:
+    transaction_path = _migration_transaction_path(target)
+    if not transaction_path.exists():
+        return
+    transaction = json.loads(transaction_path.read_text(encoding="utf-8"))
+    if not isinstance(transaction, dict) or transaction.get("version") != 1:
+        raise ValueError(f"invalid state migration transaction in {transaction_path}")
+    if set(transaction) != {"version", "kind", "source", "backup"}:
+        raise ValueError(f"invalid state migration transaction in {transaction_path}")
+    kind = transaction["kind"]
+    source = target.parent / _validate_transaction_name(transaction["source"], "source")
+    backup = target.parent / _validate_transaction_name(transaction["backup"], "backup")
+
+    if kind == "json":
+        if not target.exists():
+            migration_source = source if source.exists() else backup
+            if not migration_source.exists():
+                raise ValueError("JSON migration lost both source and backup")
+            migrated = _state_from_json(migration_source)
+            _write_state_locked(target, migrated, migrated["revision"])
+        else:
+            load_state(target)
+        if source.exists():
+            if backup.exists():
+                raise ValueError("conflicting JSON migration source and backup")
+            os.replace(source, backup)
+        if not backup.exists():
+            raise ValueError("JSON migration backup is missing")
+    elif kind == "legacy-md":
+        if target.exists() and target.read_text(encoding="utf-8").startswith("---\n"):
+            load_state(target)
+        else:
+            if target.exists() and backup.exists():
+                raise ValueError("conflicting legacy Markdown migration sources")
+            if target.exists():
+                os.replace(target, backup)
+            if not backup.exists():
+                raise ValueError("legacy Markdown migration backup is missing")
+            migrated = _parse_legacy_state_md(backup)
+            _write_state_locked(target, migrated, 0)
+    else:
+        raise ValueError(f"unsupported state migration kind {kind!r}")
+    transaction_path.unlink()
+
+
+def _recover_orphaned_state_backup_locked(target: Path) -> dict[str, Any] | None:
+    if target.exists() or target.with_name("state.json").exists():
+        return None
+    json_backups = list(target.parent.glob("state.json.migrated-*"))
+    markdown_backups = list(target.parent.glob("state.md.migrated-*"))
+    candidates = json_backups + markdown_backups
+    if not candidates:
+        return None
+    if len(candidates) != 1:
+        raise ValueError("multiple orphaned state migration backups")
+    source = candidates[0]
+    if source.name.startswith("state.json"):
+        migrated = _state_from_json(source)
+        return _write_state_locked(target, migrated, migrated["revision"])
+    migrated = _parse_legacy_state_md(source)
+    return _write_state_locked(target, migrated, 0)
+
+
+def migrate_state_json(
+    state_json_path: str | os.PathLike[str],
+    state_md_path: str | os.PathLike[str],
+) -> dict[str, Any]:
+    source = Path(state_json_path)
+    target = Path(state_md_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _state_write_lock(target):
+        _recover_state_migration_locked(target)
+        if target.exists():
+            raise ValueError(f"{target} already exists; refusing to overwrite")
+        migrated = _state_from_json(source)
+        backup = _backup_name(source)
+        transaction_path = _migration_transaction_path(target)
+        _atomic_write_json(
+            transaction_path,
+            {"version": 1, "kind": "json", "source": source.name, "backup": backup.name},
+        )
+        try:
+            written = _write_state_locked(target, migrated, migrated["revision"])
+            os.replace(source, backup)
+            transaction_path.unlink()
+            return written
+        except Exception:
+            target.unlink(missing_ok=True)
+            if backup.exists() and not source.exists():
+                os.replace(backup, source)
+            transaction_path.unlink(missing_ok=True)
+            raise
+
+
+def migrate_legacy_state_md(path: str | os.PathLike[str]) -> dict[str, Any]:
+    target = Path(path)
+    with _state_write_lock(target):
+        _recover_state_migration_locked(target)
+        state = _parse_legacy_state_md(target)
+        backup = _backup_name(target)
+        transaction_path = _migration_transaction_path(target)
+        _atomic_write_json(
+            transaction_path,
+            {"version": 1, "kind": "legacy-md", "source": target.name, "backup": backup.name},
+        )
+        try:
+            os.replace(target, backup)
+            written = _write_state_locked(target, state, 0)
+            transaction_path.unlink()
+            return written
+        except Exception:
+            target.unlink(missing_ok=True)
+            if backup.exists():
+                os.replace(backup, target)
+            transaction_path.unlink(missing_ok=True)
+            raise
+
+
+def initialize_state(path: str | os.PathLike[str]) -> dict[str, Any]:
+    """Load, initialize, or migrate the single active project state."""
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _state_write_lock(target):
+        _recover_state_migration_locked(target)
+        json_source = target.with_name("state.json")
+        if target.exists() and json_source.exists():
+            raise ValueError("multiple active state sources: state.md and state.json")
+        if target.exists():
+            text = target.read_text(encoding="utf-8")
+            if text.startswith("---\n"):
+                return load_state(target)
+            state = _parse_legacy_state_md(target)
+            backup = _backup_name(target)
+            transaction_path = _migration_transaction_path(target)
+            _atomic_write_json(
+                transaction_path,
+                {"version": 1, "kind": "legacy-md", "source": target.name, "backup": backup.name},
+            )
+            os.replace(target, backup)
+            written = _write_state_locked(target, state, 0)
+            transaction_path.unlink()
+            return written
+        if json_source.exists():
+            migrated = _state_from_json(json_source)
+            backup = _backup_name(json_source)
+            transaction_path = _migration_transaction_path(target)
+            _atomic_write_json(
+                transaction_path,
+                {"version": 1, "kind": "json", "source": json_source.name, "backup": backup.name},
+            )
+            written = _write_state_locked(target, migrated, migrated["revision"])
+            os.replace(json_source, backup)
+            transaction_path.unlink()
+            return written
+        recovered = _recover_orphaned_state_backup_locked(target)
+        if recovered is not None:
+            return recovered
+        return _write_state_locked(target, initial_state(), 0)

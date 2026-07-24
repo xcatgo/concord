@@ -12,6 +12,7 @@ Thumbs.db
 
 .concord/*
 !.concord/
+!.concord/config.json
 !.concord/review-standards.md
 
 concord-models.jsonc

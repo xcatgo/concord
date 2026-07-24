@@ -1,8 +1,11 @@
 import importlib.util
 import json
+import multiprocessing
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,138 +19,696 @@ def load_state_runtime():
     return module
 
 
+def cas_writer(state_path, ready_path, go_path, result_path):
+    runtime = load_state_runtime()
+    loaded = runtime.load_state(state_path)
+    Path(ready_path).write_text("ready", encoding="utf-8")
+    deadline = time.time() + 10
+    while not Path(go_path).exists() and time.time() < deadline:
+        time.sleep(0.01)
+    try:
+        runtime.write_state(state_path, loaded, expected_revision=loaded["revision"])
+        outcome = "ok"
+    except ValueError as exc:
+        outcome = str(exc)
+    Path(result_path).write_text(outcome, encoding="utf-8")
+
+
 class ConcordStateRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         (self.root / ".concord").mkdir()
-        self.state_path = self.root / ".concord" / "state.json"
+        self.state_path = self.root / ".concord" / "state.md"
         self.runtime = load_state_runtime()
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_initial_state_is_valid_json_state_source(self):
+    def _write_requirement(self, tier="L"):
+        state = self.runtime.initial_state()
+        requirement = self.runtime.new_requirement("Demo", tier, f"docs/concord/0001_Demo_{tier}")
+        state["requirements"].append(requirement)
+        state["focus_requirement"] = requirement["guid"]
+        written = self.runtime.write_state(self.state_path, state, expected_revision=0)
+        return requirement["guid"], written
+
+    def test_state_md_round_trip_has_yaml_frontmatter_and_readable_body(self):
         state = self.runtime.initial_state()
 
-        self.assertEqual(1, state["version"])
-        self.assertEqual(0, state["revision"])
-        self.assertIsNone(state["focus_requirement"])
-        self.runtime.validate_state(state)
+        written = self.runtime.write_state(self.state_path, state, expected_revision=0)
+        text = self.state_path.read_text(encoding="utf-8")
+
+        self.assertTrue(text.startswith("---\nversion: 2\nrevision: 1\n"))
+        self.assertIn("# Concord State", text)
+        self.assertIn("## Current Focus", text)
+        self.assertEqual(written, self.runtime.load_state(self.state_path))
+
+    def test_requirement_yaml_uses_conventional_inline_list_mapping(self):
+        self._write_requirement("L")
+        text = self.state_path.read_text(encoding="utf-8")
+
+        self.assertIn("requirements:\n  - guid:", text)
+        self.assertEqual("Demo", self.runtime.load_state(self.state_path)["requirements"][0]["name"])
 
     def test_transition_rejects_revision_conflict(self):
-        state = self.runtime.initial_state()
-        requirement = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
-        state["requirements"].append(requirement)
-        state["focus_requirement"] = requirement["guid"]
-        self.runtime.write_state(self.state_path, state, expected_revision=0)
+        guid, _ = self._write_requirement("S")
 
         with self.assertRaisesRegex(ValueError, "revision conflict"):
-            self.runtime.transition(
-                self.state_path,
-                requirement["guid"],
-                "READY_TO_IMPLEMENT",
-                expected_revision=0,
+            self.runtime.transition(self.state_path, guid, "READY_TO_IMPLEMENT", expected_revision=0)
+
+    def test_cross_process_writers_use_atomic_revision_compare_and_swap(self):
+        self.runtime.write_state(self.state_path, self.runtime.initial_state(), expected_revision=0)
+        go = self.root / "go"
+        processes = []
+        results = []
+        for index in range(2):
+            ready = self.root / f"ready-{index}"
+            result = self.root / f"result-{index}"
+            process = multiprocessing.Process(
+                target=cas_writer,
+                args=(self.state_path, ready, go, result),
             )
+            process.start()
+            processes.append((process, ready))
+            results.append(result)
+        deadline = time.time() + 10
+        while not all(ready.exists() for _, ready in processes) and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(all(ready.exists() for _, ready in processes))
+        go.write_text("go", encoding="utf-8")
+        for process, _ in processes:
+            process.join(10)
+            self.assertFalse(process.is_alive())
+
+        outcomes = [path.read_text(encoding="utf-8") for path in results]
+        self.assertEqual(1, outcomes.count("ok"))
+        self.assertEqual(1, sum("revision conflict" in outcome for outcome in outcomes))
 
     def test_transition_rejects_illegal_tier_jump(self):
-        state = self.runtime.initial_state()
-        requirement = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
-        state["requirements"].append(requirement)
-        state["focus_requirement"] = requirement["guid"]
-        self.runtime.write_state(self.state_path, state, expected_revision=0)
+        guid, _ = self._write_requirement("S")
 
         with self.assertRaisesRegex(ValueError, "illegal transition"):
-            self.runtime.transition(
+            self.runtime.transition(self.state_path, guid, "TECHNICAL_PLAN", expected_revision=1)
+
+    def test_lock_prevents_duplicate_operation_and_can_be_released(self):
+        guid, _ = self._write_requirement("L")
+        locked = self.runtime.acquire_lock(
+            self.state_path,
+            expected_revision=1,
+            owner="main-session",
+            role="planner",
+            guid=guid,
+            command="initial requirement",
+            ttl_seconds=300,
+        )
+
+        self.assertEqual("planner", locked["operation_lock"]["role"])
+        with self.assertRaisesRegex(ValueError, "operation lock"):
+            self.runtime.acquire_lock(
                 self.state_path,
-                requirement["guid"],
-                "TECHNICAL_PLAN",
-                expected_revision=1,
+                expected_revision=2,
+                owner="other-session",
+                role="planner",
+                guid=guid,
+                command="duplicate",
             )
 
-    def test_rollback_requires_reason_and_moves_to_earlier_phase(self):
+        released = self.runtime.release_lock(
+            self.state_path,
+            expected_revision=2,
+            operation_id=locked["operation_lock"]["id"],
+        )
+        self.assertIsNone(released["operation_lock"])
+
+    def test_active_operation_lock_rejects_unrelated_state_writes(self):
+        guid, _ = self._write_requirement("L")
+        locked = self.runtime.acquire_lock(
+            self.state_path, 1, "main-session", "planner", guid, "draft"
+        )
+        operation_id = locked["operation_lock"]["id"]
+
+        with self.assertRaisesRegex(ValueError, "operation id"):
+            self.runtime.transition(
+                self.state_path, guid, "REQUIREMENT_CONFIRMED", 2
+            )
+
+        advanced = self.runtime.transition(
+            self.state_path, guid, "REQUIREMENT_CONFIRMED", 2,
+            operation_id=operation_id,
+        )
+        self.assertEqual("REQUIREMENT_CONFIRMED", advanced["requirements"][0]["phase"])
+
+    def test_expired_lock_requires_explicit_recovery_with_reason(self):
+        guid, written = self._write_requirement("L")
+        written["operation_lock"] = {
+            "id": "expired-op",
+            "owner": "old-session",
+            "role": "planner",
+            "requirement_guid": guid,
+            "phase": "REQUIREMENT_CLARIFICATION",
+            "command": "draft",
+            "created_at": "2020-01-01T00:00:00+00:00",
+            "expires_at": "2020-01-01T00:01:00+00:00",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+
+        with self.assertRaisesRegex(ValueError, "explicit recovery"):
+            self.runtime.acquire_lock(
+                self.state_path, 2, "new-session", "planner", guid, "retry"
+            )
+
+        recovered = self.runtime.recover_lock(
+            self.state_path,
+            expected_revision=2,
+            operation_id="expired-op",
+            reason="previous session terminated",
+        )
+        self.assertIsNone(recovered["operation_lock"])
+        self.assertEqual("operation-lock-recovered", recovered["events"][-1]["action"])
+
+    def test_pending_and_event_are_structured_and_rendered(self):
+        guid, _ = self._write_requirement("L")
+        pending = self.runtime.set_pending(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            pending={"type": "decision", "decision_point": "DP1", "question": "需求理解是否正确？"},
+        )
+        updated = self.runtime.append_event(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            actor="planner",
+            action="requirement-drafted",
+            summary="需求文档已生成",
+            artifacts=["docs/concord/0001_Demo_L/00需求/00_需求确认.md"],
+        )
+
+        self.assertEqual("DP1", pending["requirements"][0]["pending"]["decision_point"])
+        self.assertEqual("planner", updated["events"][-1]["actor"])
+        text = self.state_path.read_text(encoding="utf-8")
+        self.assertIn("DP1", text)
+        self.assertIn("requirement-drafted", text)
+
+    def test_next_action_returns_spawn_wait_blocked_and_complete(self):
+        guid, written = self._write_requirement("L")
+        self.assertEqual("planner", self.runtime.next_action(written)["role"])
+
+        waiting = self.runtime.set_pending(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            pending={"type": "decision", "decision_point": "DP1", "question": "继续？"},
+        )
+        self.assertEqual("wait_user", self.runtime.next_action(waiting)["kind"])
+
+        waiting["requirements"][0]["pending"] = None
+        waiting["operation_lock"] = {
+            "id": "op-1",
+            "owner": "main",
+            "role": "planner",
+            "requirement_guid": guid,
+            "phase": "REQUIREMENT_CLARIFICATION",
+            "command": "draft",
+            "created_at": "2099-01-01T00:00:00+00:00",
+            "expires_at": "2099-01-01T00:05:00+00:00",
+        }
+        self.assertEqual("blocked", self.runtime.next_action(waiting)["kind"])
+
+        waiting["operation_lock"] = None
+        waiting["requirements"][0]["phase"] = "ARCHIVED"
+        self.assertEqual("complete", self.runtime.next_action(waiting)["kind"])
+
+    def test_tier_paths_route_to_expected_agents_and_dp3(self):
+        expectations = {
+            "REQUIREMENT_CLARIFICATION": ("spawn", "planner"),
+            "REQUIREMENT_CONFIRMED": ("spawn", "plan-reviewer"),
+            "TECHNICAL_PLAN": ("spawn", "plan-reviewer"),
+            "PLAN_REVIEW": ("spawn", "plan-reviewer"),
+            "READY_TO_IMPLEMENT": ("wait_user", None),
+            "IMPLEMENTING": ("spawn", "implementer"),
+            "CODE_REVIEW": ("spawn", "code-reviewer"),
+            "COMPLETED": ("spawn", "summarizer"),
+        }
+        for phase, (kind, role) in expectations.items():
+            with self.subTest(phase=phase):
+                state = self.runtime.initial_state()
+                item = self.runtime.new_requirement("Demo", "L", "docs/concord/0001_Demo_L")
+                item["phase"] = phase
+                state["requirements"].append(item)
+                state["focus_requirement"] = item["guid"]
+                action = self.runtime.next_action(state)
+                self.assertEqual(kind, action["kind"])
+                self.assertEqual(role, action.get("role"))
+                if phase == "READY_TO_IMPLEMENT":
+                    self.assertEqual("DP3", action["decision_point"])
+
+    def test_migrate_json_to_state_md_and_preserve_backup(self):
+        json_path = self.root / ".concord" / "state.json"
+        legacy = {
+            "version": 1,
+            "revision": 4,
+            "focus_requirement": None,
+            "requirements": [],
+            "log": [{"at": "2026-07-24T10:00:00+08:00", "type": "init", "guid": None}],
+        }
+        json_path.write_text(json.dumps(legacy), encoding="utf-8")
+
+        migrated = self.runtime.migrate_state_json(json_path, self.state_path)
+
+        self.assertEqual(5, migrated["revision"])
+        self.assertEqual("init", migrated["events"][0]["action"])
+        self.assertFalse(json_path.exists())
+        self.assertEqual(1, len(list(json_path.parent.glob("state.json.migrated-*"))))
+
+    def test_json_migration_preserves_legacy_event_details(self):
+        json_path = self.root / ".concord" / "state.json"
+        json_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "revision": 0,
+                    "focus_requirement": None,
+                    "requirements": [],
+                    "log": [
+                        {
+                            "at": "2026-07-24T10:00:00+08:00",
+                            "type": "rollback",
+                            "guid": None,
+                            "from_phase": "IMPLEMENTING",
+                            "to": "TECHNICAL_PLAN",
+                            "reason": "design changed",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        migrated = self.runtime.migrate_state_json(json_path, self.state_path)
+
+        self.assertEqual("IMPLEMENTING", migrated["events"][0]["details"]["from_phase"])
+        self.assertEqual("design changed", migrated["events"][0]["details"]["reason"])
+
+    def test_json_migration_merges_existing_details_without_nesting(self):
+        guid = "123e4567-e89b-42d3-a456-426614174000"
+        json_path = self.state_path.with_name("state.json")
+        json_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "revision": 1,
+                    "focus_requirement": guid,
+                    "requirements": [
+                        {
+                            **self.runtime.new_requirement(
+                                "Demo", "M", "docs/concord/0001_Demo_M"
+                            ),
+                            "guid": guid,
+                        }
+                    ],
+                    "events": [
+                        {
+                            "at": "2026-07-24T00:00:00+00:00",
+                            "guid": guid,
+                            "type": "transition",
+                            "details": {"from_phase": "PLAN_REVIEW"},
+                            "reason": "approved",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        migrated = self.runtime.migrate_state_json(json_path, self.state_path)
+
+        self.assertEqual("PLAN_REVIEW", migrated["events"][0]["details"]["from_phase"])
+        self.assertEqual("approved", migrated["events"][0]["details"]["reason"])
+        self.assertNotIn("details", migrated["events"][0]["details"])
+
+    def test_state_write_lock_rejects_a_concurrent_holder(self):
+        with self.runtime._state_write_lock(self.state_path):
+            with self.assertRaisesRegex(ValueError, "busy"):
+                with self.runtime._state_write_lock(self.state_path, timeout_seconds=0.02):
+                    self.fail("a second holder acquired the state write lock")
+
+    def test_planner_can_classify_an_unclassified_requirement(self):
         state = self.runtime.initial_state()
-        requirement = self.runtime.new_requirement("Demo", "L", "docs/concord/0001_Demo_L")
-        requirement["phase"] = "PLAN_REVIEW"
-        state["requirements"].append(requirement)
-        state["focus_requirement"] = requirement["guid"]
-        self.runtime.write_state(self.state_path, state, expected_revision=0)
+        item = self.runtime.new_requirement(
+            "Demo", "UNCLASSIFIED", "docs/concord/0001_Demo_UNCLASSIFIED"
+        )
+        state["requirements"].append(item)
+        state["focus_requirement"] = item["guid"]
+        written = self.runtime.write_state(self.state_path, state, expected_revision=0)
+
+        action = self.runtime.next_action(written)
+        self.assertEqual("planner", action["role"])
+
+        classified = self.runtime.set_requirement_tier(
+            self.state_path,
+            item["guid"],
+            "M",
+            "docs/concord/0001_Demo_M",
+            expected_revision=1,
+        )
+        self.assertEqual("M", classified["requirements"][0]["tier"])
+        self.assertEqual(
+            "docs/concord/0001_Demo_M",
+            classified["requirements"][0]["directory"],
+        )
+
+    def test_json_migration_backup_failure_does_not_create_state_md(self):
+        json_path = self.root / ".concord" / "state.json"
+        json_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "revision": 0,
+                    "focus_requirement": None,
+                    "requirements": [],
+                    "log": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        original_replace = self.runtime.os.replace
+
+        def fail_backup(source, target):
+            if Path(source) == json_path:
+                raise OSError("backup failed")
+            return original_replace(source, target)
+
+        with mock.patch.object(self.runtime.os, "replace", side_effect=fail_backup):
+            with self.assertRaisesRegex(OSError, "backup failed"):
+                self.runtime.migrate_state_json(json_path, self.state_path)
+
+        self.assertTrue(json_path.exists())
+        self.assertFalse(self.state_path.exists())
+
+    def test_initialize_recovers_interrupted_json_migration(self):
+        json_path = self.state_path.with_name("state.json")
+        json_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "revision": 4,
+                    "focus_requirement": None,
+                    "requirements": [],
+                    "events": [{"type": "init", "summary": "legacy event"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        original_replace = self.runtime.os.replace
+
+        def interrupt_backup(source, target):
+            if Path(source) == json_path and ".migrated-" in Path(target).name:
+                original_replace(source, target)
+                raise KeyboardInterrupt("simulated process interruption")
+            return original_replace(source, target)
+
+        with mock.patch.object(self.runtime.os, "replace", side_effect=interrupt_backup):
+            with self.assertRaises(KeyboardInterrupt):
+                self.runtime.migrate_state_json(json_path, self.state_path)
+
+        recovered = self.runtime.initialize_state(self.state_path)
+
+        self.assertEqual(5, recovered["revision"])
+        self.assertEqual("legacy event", recovered["events"][0]["summary"])
+        self.assertFalse(json_path.exists())
+        self.assertEqual(1, len(list(json_path.parent.glob("state.json.migrated-*"))))
+
+    def test_initialize_migrates_json_but_rejects_two_active_sources(self):
+        json_path = self.root / ".concord" / "state.json"
+        json_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "revision": 0,
+                    "focus_requirement": None,
+                    "requirements": [],
+                    "log": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        migrated = self.runtime.initialize_state(self.state_path)
+        self.assertEqual(2, migrated["version"])
+        self.assertFalse(json_path.exists())
+
+        json_path.write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "multiple active state sources"):
+            self.runtime.initialize_state(self.state_path)
+
+    def test_pending_validation_requires_decision_fields(self):
+        guid, written = self._write_requirement("L")
+        written["requirements"][0]["pending"] = {"type": "decision"}
+
+        with self.assertRaisesRegex(ValueError, "decision_point"):
+            self.runtime.validate_state(written)
+
+    def test_git_commit_pending_can_be_recorded(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "CODE_REVIEW"
+        written["requirements"][0]["review_gate"] = {
+            "status": "pass", "expected_reviewers": ["reviewer-1"],
+            "completed_reviewers": ["reviewer-1"], "diff_fingerprint": "a" * 64,
+            "reviewed_at": "2026-07-24T11:00:00+08:00",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        proposal = {
+            "type": "git_commit",
+            "language": "cn",
+            "message": "fix: 修复并发状态写入",
+            "files": [{"path": "runtime/state.py", "status": "M"}],
+            "diff_fingerprint": "a" * 64,
+            "generated_at": "2026-07-24T12:00:00+08:00",
+            "question": "是否使用以上信息提交？",
+        }
+        pending = self.runtime.propose_git_commit(
+            self.state_path, guid, expected_revision=2, proposal=proposal
+        )
+        self.assertEqual("wait_user", self.runtime.next_action(pending)["kind"])
+        self.assertEqual("git_commit", pending["requirements"][0]["pending"]["type"])
+
+        recorded = self.runtime.record_git_commit(
+            self.state_path,
+            guid,
+            expected_revision=3,
+            commit_hash="1" * 40,
+        )
+        self.assertIsNone(recorded["requirements"][0]["pending"])
+        self.assertEqual("COMPLETED", recorded["requirements"][0]["phase"])
+        self.assertEqual("summarizer", self.runtime.next_action(recorded)["role"])
+        self.assertEqual("git-commit-recorded", recorded["events"][-1]["action"])
+        self.assertEqual("1" * 40, recorded["events"][-1]["details"]["commit_hash"])
+
+    def test_git_commit_pending_can_be_skipped(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "CODE_REVIEW"
+        written["requirements"][0]["review_gate"] = {
+            "status": "pass", "expected_reviewers": ["reviewer-1"],
+            "completed_reviewers": ["reviewer-1"], "diff_fingerprint": "b" * 64,
+            "reviewed_at": "2026-07-24T11:00:00+08:00",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        proposal = {
+            "type": "git_commit",
+            "language": "en",
+            "message": "fix: preserve reviewed changes",
+            "files": [{"path": "runtime/state.py", "status": "M"}],
+            "diff_fingerprint": "b" * 64,
+            "generated_at": "2026-07-24T12:00:00+08:00",
+            "question": "Commit these reviewed files?",
+        }
+        self.runtime.propose_git_commit(
+            self.state_path, guid, expected_revision=2, proposal=proposal
+        )
+        skipped = self.runtime.skip_git_commit(
+            self.state_path, guid, expected_revision=3, reason="user skipped"
+        )
+        self.assertIsNone(skipped["requirements"][0]["pending"])
+        self.assertEqual("COMPLETED", skipped["requirements"][0]["phase"])
+        self.assertEqual("summarizer", self.runtime.next_action(skipped)["role"])
+        self.assertEqual("git-commit-skipped", skipped["events"][-1]["action"])
+
+    def test_git_commit_pending_rejects_invalid_commit_message(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "CODE_REVIEW"
+        written["requirements"][0]["review_gate"] = {
+            "status": "pass", "expected_reviewers": ["reviewer-1"],
+            "completed_reviewers": ["reviewer-1"], "diff_fingerprint": "a" * 64,
+            "reviewed_at": "2026-07-24T11:00:00+08:00",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        proposal = {
+            "language": "cn",
+            "message": "fix: 无效句号。",
+            "files": [{"path": "runtime/state.py", "status": "M"}],
+            "diff_fingerprint": "a" * 64,
+            "generated_at": "2026-07-24T12:00:00+08:00",
+            "question": "是否提交？",
+        }
+
+        with self.assertRaisesRegex(ValueError, "Conventional Commit"):
+            self.runtime.propose_git_commit(
+                self.state_path, guid, expected_revision=2, proposal=proposal
+            )
+
+    def test_code_review_gate_is_required_and_accepts_rename_proposal(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "CODE_REVIEW"
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        proposal = {
+            "language": "en",
+            "message": "refactor: rename runtime module",
+            "files": [{"path": "runtime/new.py", "source": "runtime/old.py", "status": "R"}],
+            "diff_fingerprint": "c" * 64,
+            "generated_at": "2026-07-24T12:00:00+08:00",
+            "question": "Commit this rename?",
+        }
+
+        with self.assertRaisesRegex(ValueError, "passed code review"):
+            self.runtime.propose_git_commit(self.state_path, guid, 2, proposal)
+
+        reviewed = self.runtime.record_review_gate(
+            self.state_path,
+            guid,
+            2,
+            {"kind": "pass", "completed_reviewers": ["reviewer-1"], "findings": []},
+            ["reviewer-1"],
+            "c" * 64,
+        )
+        proposed = self.runtime.propose_git_commit(
+            self.state_path, guid, reviewed["revision"], proposal
+        )
+        self.assertEqual("runtime/old.py", proposed["requirements"][0]["pending"]["files"][0]["source"])
+
+        with self.assertRaisesRegex(ValueError, "commit confirmation"):
+            self.runtime.transition(
+                self.state_path, guid, "COMPLETED", proposed["revision"]
+            )
+
+    def test_atomic_replace_failure_preserves_state_and_cleans_temp_file(self):
+        _, written = self._write_requirement("S")
+        original = self.state_path.read_text(encoding="utf-8")
+
+        with mock.patch.object(self.runtime.os, "replace", side_effect=OSError("replace failed")):
+            with self.assertRaisesRegex(OSError, "replace failed"):
+                self.runtime.write_state(self.state_path, written, expected_revision=1)
+
+        self.assertEqual(original, self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual([], list(self.state_path.parent.glob(".state.md.tmp-*")))
+
+    def test_migrate_legacy_state_md_in_place(self):
+        guid = "550e8400-e29b-41d4-a716-446655440000"
+        self.state_path.write_text(
+            "\n".join(
+                [
+                    f'focus_requirement: "{guid}"',
+                    "focus_phase: REQUIREMENT_CLARIFICATION",
+                    "requirements:",
+                    f'  - guid: "{guid}"',
+                    '    seq: "0001"',
+                    "    name: Demo",
+                    "    tier: S",
+                    "    phase: REQUIREMENT_CLARIFICATION",
+                    "    directory: docs/concord/0001_Demo_S",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        migrated = self.runtime.migrate_legacy_state_md(self.state_path)
+
+        self.assertEqual(guid, migrated["focus_requirement"])
+        self.assertTrue(self.state_path.read_text(encoding="utf-8").startswith("---\nversion: 2"))
+        self.assertEqual(1, len(list(self.state_path.parent.glob("state.md.migrated-*"))))
+
+    def test_initialize_recovers_interrupted_legacy_markdown_migration(self):
+        guid = "123e4567-e89b-42d3-a456-426614174000"
+        self.state_path.write_text(
+            "\n".join(
+                [
+                    f'focus_requirement: "{guid}"',
+                    "focus_phase: REQUIREMENT_CLARIFICATION",
+                    "requirements:",
+                    f'  - guid: "{guid}"',
+                    '    seq: "0001"',
+                    "    name: Demo",
+                    "    tier: M",
+                    "    phase: REQUIREMENT_CLARIFICATION",
+                    "    directory: docs/concord/0001_Demo_M",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        original_replace = self.runtime.os.replace
+        interrupted = False
+
+        def interrupt_target_write(source, target):
+            nonlocal interrupted
+            if (
+                Path(target) == self.state_path
+                and Path(source).name.startswith(".state.md.tmp-")
+                and not interrupted
+            ):
+                interrupted = True
+                raise KeyboardInterrupt("simulated process interruption")
+            return original_replace(source, target)
+
+        with mock.patch.object(self.runtime.os, "replace", side_effect=interrupt_target_write):
+            with self.assertRaises(KeyboardInterrupt):
+                self.runtime.migrate_legacy_state_md(self.state_path)
+
+        recovered = self.runtime.initialize_state(self.state_path)
+
+        self.assertEqual(guid, recovered["focus_requirement"])
+        self.assertEqual("REQUIREMENT_CLARIFICATION", recovered["requirements"][0]["phase"])
+
+    def test_rollback_records_reason(self):
+        guid, written = self._write_requirement("L")
+        written["requirements"][0]["phase"] = "PLAN_REVIEW"
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
 
         updated = self.runtime.rollback(
             self.state_path,
-            requirement["guid"],
+            guid,
             "TECHNICAL_PLAN",
-            expected_revision=1,
+            expected_revision=2,
             reason="plan needs more detail",
         )
 
         current = updated["requirements"][0]
         self.assertEqual("TECHNICAL_PLAN", current["phase"])
         self.assertEqual("rollback", current["pending"]["type"])
-        self.assertEqual(2, updated["revision"])
-
-    def test_migrate_state_md_writes_state_json_and_preserves_backup(self):
-        legacy = self.root / ".concord" / "state.md"
-        legacy.write_text(
-            "\n".join(
-                [
-                    'focus_requirement: "550e8400-e29b-41d4-a716-446655440000"',
-                    "focus_phase: 需求澄清",
-                    "requirements:",
-                    '  - guid: "550e8400-e29b-41d4-a716-446655440000"',
-                    '    seq: "0001"',
-                    "    name: Demo",
-                    "    tier: S",
-                    "    phase: 需求澄清",
-                    "    directory: docs/concord/0001_Demo_S",
-                ]
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-
-        migrated = self.runtime.migrate_state_md(legacy, self.state_path)
-
-        self.assertTrue(self.state_path.exists())
-        self.assertEqual("550e8400-e29b-41d4-a716-446655440000", migrated["focus_requirement"])
-        self.assertEqual("REQUIREMENT_CLARIFICATION", migrated["requirements"][0]["phase"])
-        self.assertFalse(legacy.exists())
-        self.assertEqual(1, len(list(legacy.parent.glob("state.md.migrated-*"))))
-
-    def test_migrate_state_md_rejects_focus_phase_mismatch(self):
-        legacy = self.root / ".concord" / "state.md"
-        legacy.write_text(
-            "\n".join(
-                [
-                    'focus_requirement: "550e8400-e29b-41d4-a716-446655440000"',
-                    "focus_phase: 技术方案",
-                    "requirements:",
-                    '  - guid: "550e8400-e29b-41d4-a716-446655440000"',
-                    '    seq: "0001"',
-                    "    name: Demo",
-                    "    tier: S",
-                    "    phase: 需求澄清",
-                    "    directory: docs/concord/0001_Demo_S",
-                ]
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-
-        with self.assertRaisesRegex(ValueError, "focus_phase"):
-            self.runtime.migrate_state_md(legacy, self.state_path)
-
-        self.assertTrue(legacy.exists())
-        self.assertFalse(self.state_path.exists())
 
     def test_validation_rejects_duplicate_guid_and_seq(self):
         state = self.runtime.initial_state()
         first = self.runtime.new_requirement("Demo", "S", "docs/concord/0001_Demo_S")
-        second = dict(first)
-        state["requirements"].extend([first, second])
+        state["requirements"].extend([first, dict(first)])
         state["focus_requirement"] = first["guid"]
 
         with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.runtime.validate_state(state)
+
+    def test_validation_requires_canonical_uuid_v4(self):
+        state = self.runtime.initial_state()
+        item = self.runtime.new_requirement(
+            "Demo",
+            "S",
+            "docs/concord/0001_Demo_S",
+            guid="6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+        )
+        state["requirements"].append(item)
+        state["focus_requirement"] = item["guid"]
+
+        with self.assertRaisesRegex(ValueError, "UUID v4"):
             self.runtime.validate_state(state)
 
 

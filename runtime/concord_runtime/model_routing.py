@@ -34,6 +34,7 @@ KNOWN_ROLES = {
 }
 
 ALLOWED_ROLE_FIELDS = {"model", "reasoning_effort"}
+REVIEW_POOL_ROLES = {"plan-reviewer", "code-reviewer"}
 
 ROLE_PROMPTS = {
     "planner": "You are Concord planner. Clarify requirements, define scope, capture intent locks, and do not modify product code.",
@@ -158,6 +159,22 @@ def _load_config(path: Path) -> dict[str, Any]:
     return normalize_json_routing(_load_json(path))
 
 
+def _normalize_profile(role: str, profile: Any) -> dict[str, str]:
+    if not isinstance(profile, dict):
+        raise ValueError(f"Role {role!r} profile must be an object.")
+    unknown_fields = set(profile) - ALLOWED_ROLE_FIELDS
+    if unknown_fields:
+        names = ", ".join(sorted(unknown_fields))
+        raise ValueError(f"Role {role!r} has unsupported field(s): {names}.")
+    model = profile.get("model")
+    if not model:
+        raise ValueError(f"Role {role!r} must define model.")
+    normalized = {"model": str(model)}
+    if profile.get("reasoning_effort"):
+        normalized["reasoning_effort"] = str(profile["reasoning_effort"])
+    return normalized
+
+
 def normalize_json_routing(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Model routing must be a JSON object.")
@@ -173,18 +190,18 @@ def normalize_json_routing(data: dict[str, Any]) -> dict[str, Any]:
     for role, role_config in roles.items():
         if role not in KNOWN_ROLES:
             raise ValueError(f"Unknown Concord role {role!r}.")
-        if not isinstance(role_config, dict):
-            raise ValueError(f"Role {role!r} must be an object.")
-        unknown_fields = set(role_config) - ALLOWED_ROLE_FIELDS
-        if unknown_fields:
-            names = ", ".join(sorted(unknown_fields))
-            raise ValueError(f"Role {role!r} has unsupported field(s): {names}.")
-        model = role_config.get("model")
-        if not model:
-            raise ValueError(f"Role {role!r} must define model.")
-        normalized["roles"][role] = {"model": str(model)}
-        if role_config.get("reasoning_effort"):
-            normalized["roles"][role]["reasoning_effort"] = str(role_config["reasoning_effort"])
+        if isinstance(role_config, list):
+            if role not in REVIEW_POOL_ROLES:
+                raise ValueError(f"Role {role!r} does not support a profile array.")
+            if not 1 <= len(role_config) <= 4:
+                raise ValueError(f"Role {role!r} profile array must contain 1 to 4 profiles.")
+            profiles = [_normalize_profile(role, profile) for profile in role_config]
+            identities = {(profile["model"], profile.get("reasoning_effort")) for profile in profiles}
+            if len(identities) != len(profiles):
+                raise ValueError(f"Role {role!r} profile array contains a duplicate profile.")
+            normalized["roles"][role] = profiles
+        else:
+            normalized["roles"][role] = _normalize_profile(role, role_config)
     return normalized
 
 
@@ -214,7 +231,7 @@ def load_model_routing(
     return normalize_json_routing(routing)
 
 
-def resolve_role_profile(role: str, routing: dict[str, Any] | None = None) -> tuple[ModelProfile, list[str]]:
+def resolve_role_profiles(role: str, routing: dict[str, Any] | None = None) -> tuple[list[ModelProfile], list[str]]:
     config = routing if routing is not None else load_model_routing()
     roles = config.get("roles", {})
     warnings = list(config.get("_warnings", []))
@@ -224,16 +241,51 @@ def resolve_role_profile(role: str, routing: dict[str, Any] | None = None) -> tu
         role_data = roles.get("default")
         resolved_role = "default"
         warnings.append(f"Role {role!r} is not configured; using 'default' role model.")
-    if not isinstance(role_data, dict) or not role_data.get("model"):
-        raise ValueError(f"Role {resolved_role!r} must define a model.")
-    return (
-        ModelProfile(
+    if isinstance(role_data, list) and resolved_role not in REVIEW_POOL_ROLES:
+        raise ValueError(f"Role {resolved_role!r} does not support a profile array.")
+    profile_data = role_data if isinstance(role_data, list) else [role_data]
+    profiles = []
+    for item in profile_data:
+        if not isinstance(item, dict) or not item.get("model"):
+            raise ValueError(f"Role {resolved_role!r} must define a model.")
+        profiles.append(ModelProfile(
             role=resolved_role,
-            model=str(role_data["model"]),
-            reasoning_effort=role_data.get("reasoning_effort"),
-        ),
-        warnings,
-    )
+            model=str(item["model"]),
+            reasoning_effort=item.get("reasoning_effort"),
+        ))
+    return profiles, warnings
+
+
+def resolve_role_profile(role: str, routing: dict[str, Any] | None = None) -> tuple[ModelProfile, list[str]]:
+    profiles, warnings = resolve_role_profiles(role, routing)
+    return profiles[0], warnings
+
+
+def build_spawn_requests(
+    role: str,
+    task: str,
+    available_agent_types: set[str] | list[str] | tuple[str, ...] | None = None,
+    routing: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    profiles, warnings = resolve_role_profiles(role, routing)
+    available = set(available_agent_types or ())
+    use_role_agent = role in available
+    agent_type = role if use_role_agent else "default"
+    message = task
+    if not use_role_agent:
+        prompt = ROLE_PROMPTS.get(role, f"You are Concord role {role}. Follow the role contract for this task.")
+        message = f"[Concord role prompt fallback: {role}]\n{prompt}\n\nTask:\n{task}"
+    requests = []
+    for profile in profiles:
+        request: dict[str, Any] = {
+            "agent_type": agent_type,
+            "message": message,
+            **profile.to_spawn_options(),
+        }
+        if warnings:
+            request["warnings"] = warnings
+        requests.append(request)
+    return requests
 
 
 def build_spawn_request(
@@ -242,22 +294,7 @@ def build_spawn_request(
     available_agent_types: set[str] | list[str] | tuple[str, ...] | None = None,
     routing: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    profile, warnings = resolve_role_profile(role, routing)
-    available = set(available_agent_types or ())
-    use_role_agent = role in available
-    agent_type = role if use_role_agent else "default"
-    message = task
-    if not use_role_agent:
-        prompt = ROLE_PROMPTS.get(role, f"You are Concord role {role}. Follow the role contract for this task.")
-        message = f"[Concord role prompt fallback: {role}]\n{prompt}\n\nTask:\n{task}"
-    request: dict[str, Any] = {
-        "agent_type": agent_type,
-        "message": message,
-        **profile.to_spawn_options(),
-    }
-    if warnings:
-        request["warnings"] = warnings
-    return request
+    return build_spawn_requests(role, task, available_agent_types, routing)[0]
 
 
 def extract_json_payload(text: str) -> dict[str, Any]:
@@ -302,14 +339,21 @@ def parse_natural_language_routing(text: str) -> dict[str, Any]:
         rf"(?P<role>{role_pattern})\s*(?:用|uses?|=|:)\s*(?P<model>[A-Za-z0-9._/-]+)(?:\s+(?P<effort>low|medium|high|xhigh|max|ultra))?",
         flags=re.IGNORECASE,
     )
-    roles: dict[str, dict[str, str]] = {}
+    roles: dict[str, Any] = {}
     for match in pattern.finditer(text):
         role = match.group("role")
         model = match.group("model")
         effort = match.group("effort")
-        roles[role] = {"model": model}
+        profile = {"model": model}
         if effort:
-            roles[role]["reasoning_effort"] = effort.lower()
+            profile["reasoning_effort"] = effort.lower()
+        existing = roles.get(role)
+        if existing is None:
+            roles[role] = profile
+        elif isinstance(existing, list):
+            existing.append(profile)
+        else:
+            roles[role] = [existing, profile]
     if not roles:
         raise ValueError("Could not parse a clear role -> model mapping from natural language.")
     return normalize_json_routing({"version": 1, "roles": roles})
@@ -336,9 +380,35 @@ def apply_model_routing(routing: dict[str, Any], target_path: str | os.PathLike[
     return {"path": str(target), "backup_path": backup_path, "routing": normalized}
 
 
+def _role_uses_profile_pool(role: str, routing: dict[str, Any]) -> bool:
+    roles = routing.get("roles", {})
+    role_data = roles.get(role) or roles.get("default")
+    return isinstance(role_data, list)
+
+
 def _print_profile(role: str) -> None:
-    profile, warnings = resolve_role_profile(role)
-    payload = {"role": profile.role, **profile.to_spawn_options(), "warnings": warnings}
+    routing = load_model_routing()
+    profiles, warnings = resolve_role_profiles(role, routing)
+    if not _role_uses_profile_pool(role, routing):
+        profile = profiles[0]
+        payload = {"role": profile.role, **profile.to_spawn_options(), "warnings": warnings}
+    else:
+        payload = {
+            "role": profiles[0].role,
+            "profiles": [profile.to_spawn_options() for profile in profiles],
+            "warnings": warnings,
+        }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _print_spawn_request(role: str, task: str) -> None:
+    routing = load_model_routing()
+    requests = build_spawn_requests(role, task, routing=routing)
+    payload: Any = (
+        {"requests": requests}
+        if _role_uses_profile_pool(role, routing)
+        else requests[0]
+    )
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
@@ -362,7 +432,7 @@ def main(argv: list[str]) -> int:
         _print_profile(args.role)
         return 0
     if args.command == "spawn":
-        print(json.dumps(build_spawn_request(args.role, args.task), ensure_ascii=False, indent=2))
+        _print_spawn_request(args.role, args.task)
         return 0
     if args.command == "apply-file":
         payload = normalize_json_routing(_load_json(Path(args.path)))
@@ -375,7 +445,7 @@ def main(argv: list[str]) -> int:
     legacy.add_argument("--task", default="")
     legacy_args = legacy.parse_args(argv[1:])
     if legacy_args.task:
-        print(json.dumps(build_spawn_request(legacy_args.role, legacy_args.task), ensure_ascii=False, indent=2))
+        _print_spawn_request(legacy_args.role, legacy_args.task)
     else:
         _print_profile(legacy_args.role)
     return 0

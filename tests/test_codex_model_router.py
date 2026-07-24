@@ -1,7 +1,9 @@
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 
@@ -25,6 +27,22 @@ def load_runtime_model_routing():
 
 
 class CodexModelRouterTests(unittest.TestCase):
+    def reviewer_pool_routing(self):
+        return {
+            "version": 1,
+            "roles": {
+                "plan-reviewer": [
+                    {"model": "review-a", "reasoning_effort": "high"},
+                    {"model": "review-b", "reasoning_effort": "medium"},
+                ],
+                "code-reviewer": [
+                    {"model": "code-a", "reasoning_effort": "high"},
+                    {"model": "code-b", "reasoning_effort": "xhigh"},
+                ],
+                "default": {"model": "fallback", "reasoning_effort": "medium"},
+            },
+        }
+
     def test_runtime_model_routing_loads_defaults_from_explicit_repo_root(self):
         runtime = load_runtime_model_routing()
 
@@ -205,6 +223,159 @@ service_tier = "priority"
                     },
                 }
             )
+
+    def test_normalize_accepts_one_to_four_profiles_for_reviewer_roles(self):
+        router = load_router()
+        routing = {
+            "version": 1,
+            "roles": {
+                "plan-reviewer": [{"model": f"plan-{index}"} for index in range(1, 5)],
+                "code-reviewer": [{"model": "code-only", "reasoning_effort": "high"}],
+            },
+        }
+
+        normalized = router.normalize_json_routing(routing)
+
+        self.assertEqual(4, len(normalized["roles"]["plan-reviewer"]))
+        self.assertEqual("code-only", normalized["roles"]["code-reviewer"][0]["model"])
+
+    def test_normalize_rejects_profile_arrays_for_non_reviewer_roles(self):
+        router = load_router()
+
+        with self.assertRaisesRegex(ValueError, "planner.*array"):
+            router.normalize_json_routing(
+                {"version": 1, "roles": {"planner": [{"model": "planner-a"}]}}
+            )
+
+    def test_normalize_rejects_invalid_reviewer_pool_sizes(self):
+        router = load_router()
+
+        for profiles in ([], [{"model": f"review-{index}"} for index in range(5)]):
+            with self.subTest(size=len(profiles)):
+                with self.assertRaisesRegex(ValueError, "1 to 4"):
+                    router.normalize_json_routing(
+                        {"version": 1, "roles": {"plan-reviewer": profiles}}
+                    )
+
+    def test_normalize_rejects_duplicate_reviewer_profiles(self):
+        router = load_router()
+
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            router.normalize_json_routing(
+                {
+                    "version": 1,
+                    "roles": {
+                        "code-reviewer": [
+                            {"model": "same", "reasoning_effort": "high"},
+                            {"model": "same", "reasoning_effort": "high"},
+                        ]
+                    },
+                }
+            )
+
+    def test_resolve_role_profiles_expands_pool_and_singular_api_uses_first(self):
+        router = load_router()
+        routing = router.normalize_json_routing(self.reviewer_pool_routing())
+
+        profiles, warnings = router.resolve_role_profiles("plan-reviewer", routing)
+        profile, singular_warnings = router.resolve_role_profile("plan-reviewer", routing)
+
+        self.assertEqual(["review-a", "review-b"], [item.model for item in profiles])
+        self.assertEqual(["plan-reviewer", "plan-reviewer"], [item.role for item in profiles])
+        self.assertEqual([], warnings)
+        self.assertEqual("review-a", profile.model)
+        self.assertEqual(warnings, singular_warnings)
+
+    def test_resolve_role_profiles_rejects_raw_pool_for_non_review_role(self):
+        router = load_runtime_model_routing()
+        with self.assertRaisesRegex(ValueError, "does not support"):
+            router.resolve_role_profiles(
+                "implementer",
+                {"version": 1, "roles": {"implementer": [{"model": "writer"}]}},
+            )
+    def test_build_spawn_requests_expands_pool_and_singular_api_uses_first(self):
+        router = load_router()
+        routing = router.normalize_json_routing(self.reviewer_pool_routing())
+
+        requests = router.build_spawn_requests(
+            "code-reviewer",
+            "Review the diff.",
+            available_agent_types={"code-reviewer", "default"},
+            routing=routing,
+        )
+        request = router.build_spawn_request(
+            "code-reviewer",
+            "Review the diff.",
+            available_agent_types={"code-reviewer", "default"},
+            routing=routing,
+        )
+
+        self.assertEqual(["code-a", "code-b"], [item["model"] for item in requests])
+        self.assertTrue(all(item["agent_type"] == "code-reviewer" for item in requests))
+        self.assertEqual("code-a", request["model"])
+
+    def test_model_cli_outputs_plural_keys_for_reviewer_pools(self):
+        router = load_runtime_model_routing()
+        routing = router.normalize_json_routing(self.reviewer_pool_routing())
+        original_loader = router.load_model_routing
+        router.load_model_routing = lambda: routing
+        try:
+            role_output = io.StringIO()
+            with redirect_stdout(role_output):
+                self.assertEqual(0, router.main(["model_routing.py", "role", "plan-reviewer"]))
+            spawn_output = io.StringIO()
+            with redirect_stdout(spawn_output):
+                self.assertEqual(
+                    0,
+                    router.main(["model_routing.py", "spawn", "code-reviewer", "Review it."]),
+                )
+        finally:
+            router.load_model_routing = original_loader
+
+        role_payload = json.loads(role_output.getvalue())
+        spawn_payload = json.loads(spawn_output.getvalue())
+        self.assertEqual(["review-a", "review-b"], [item["model"] for item in role_payload["profiles"]])
+        self.assertEqual(["code-a", "code-b"], [item["model"] for item in spawn_payload["requests"]])
+
+    def test_model_cli_preserves_plural_shape_for_one_profile_array(self):
+        router = load_runtime_model_routing()
+        routing = router.normalize_json_routing(
+            {
+                "version": 1,
+                "roles": {
+                    "code-reviewer": [{"model": "only-reviewer"}],
+                    "default": {"model": "fallback"},
+                },
+            }
+        )
+        original_loader = router.load_model_routing
+        router.load_model_routing = lambda: routing
+        try:
+            role_output = io.StringIO()
+            with redirect_stdout(role_output):
+                router.main(["model_routing.py", "role", "code-reviewer"])
+            spawn_output = io.StringIO()
+            with redirect_stdout(spawn_output):
+                router.main(
+                    ["model_routing.py", "spawn", "code-reviewer", "Review it."]
+                )
+        finally:
+            router.load_model_routing = original_loader
+
+        self.assertIn("profiles", json.loads(role_output.getvalue()))
+        self.assertIn("requests", json.loads(spawn_output.getvalue()))
+
+    def test_parse_repeated_reviewer_role_builds_profile_array(self):
+        router = load_router()
+
+        payload = router.parse_natural_language_routing(
+            "plan-reviewer uses review-a high, plan-reviewer uses review-b medium"
+        )
+
+        self.assertEqual(
+            ["review-a", "review-b"],
+            [item["model"] for item in payload["roles"]["plan-reviewer"]],
+        )
 
     def test_extract_json_block_from_natural_language_apply_request(self):
         router = load_router()

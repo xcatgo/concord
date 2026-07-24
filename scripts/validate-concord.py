@@ -82,7 +82,7 @@ def check_markdown_links(root: Path) -> list[str]:
 def check_legacy_state_schema(root: Path) -> list[str]:
     findings: list[str] = []
     legacy_pattern = re.compile(
-        r"(?m)^\s*(phase:\s*REQUIREMENT|tier:\s*未判定|change:\s*未创建)"
+        r"(?m)^\s*(phase:\s*REQUIREMENT(?!_)|tier:\s*未判定|change:\s*未创建)"
     )
     for directory in RUNTIME_DOCS:
         base = root / directory

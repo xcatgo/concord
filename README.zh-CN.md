@@ -2,67 +2,127 @@
 
 [English](README.md) | [中文](README.zh-CN.md)
 
-Concord 是一个面向 Codex 的多 agent 需求管理工作流插件，用来管理需求、阶段规划、实施纪律、代码审核和总结归档。
+Concord 是面向 Codex 的多 agent 工程工作流，把自然语言需求逐步转化为范围明确、可审核、可追踪的代码变更。它编排需求规划、方案审核、实施、代码审核和总结，并由确定性 runtime 维护流程状态与并发控制。
 
-当前主线很简单：
+## Concord 能做什么
 
-- 只支持 Codex。
-- 日常只记一个入口：`concord`。
-- 安装/升级保留独立入口：`install-concord`。
-- 角色提示词放在 `agents/`，不绑定具体模型。
-- 模型路由使用 JSON，并在 Concord 构造 Codex `spawn_agent` 请求时生效。
+- 以一个自然语言入口启动完整生命周期。
+- 用 `S/M/L/XL` 判定规模，并通过意图锁约束变更边界。
+- 固定角色链：`planner -> plan-reviewer -> implementer -> code-reviewer -> summarizer`。
+- 通过 DP1-DP4 把产品和工程决策留给用户。
+- 用带 revision 和 operation lock 的 Markdown 文件保存机器状态。
+- 在 `docs/concord/` 下维护项目档案和需求文档。
+- 分离团队共享配置与本机路径配置。
+- 基于证据的并行审核、串行实施与明确 Git 确认。
 
-## 架构
+Concord 用于 Codex 内的阶段化工程实施；安装和升级继续使用独立入口 `install-concord`。
 
-| 层 | 作用 |
+## 完整自然语言示例
+
+首次直接把需求写在 `concord` 后面：
+
+```text
+concord，为媒体上传接口增加断点续传，保持旧客户端兼容，
+优先复用现有存储 SDK，并补充迁移与回退测试
+```
+
+Concord 会初始化或迁移项目状态、注册并聚焦需求，调用 runtime `state next-action` 获取确定性下一步，获取 operation lock，然后立即 spawn `planner`。
+
+planner 到达 DP1 后，直接正常回复：
+
+```text
+范围理解正确。排除客户端 UI 改动，并保留旧上传接口。
+```
+
+DP2 时回复：
+
+```text
+采用分块清单方案，再增加一条旧客户端兼容性测试。
+```
+
+DP3 时回复：
+
+```text
+确认，开始实施。
+```
+
+L/XL 的 DP4 批次检查点回复：
+
+```text
+第一批验收通过，继续后面三个任务。
+```
+
+后续无需再次调用 Concord。主会话根据当前 focus 和 structured pending，把普通自然语言解释为确认、修正或继续操作。
+
+## 角色与决策点
+
+| 角色 | 职责 |
 |---|---|
-| Core workflow | S/M/L/XL 分级、生命周期状态、需求文档、决策点、意图锁、硬约束、审核规则 |
-| Role registry | `planner`、`plan-reviewer`、`implementer`、`code-reviewer`、`summarizer` 五个角色提示词 |
-| Codex adapter | 解析每个角色的 JSON 模型配置，并构造 spawn request |
+| `planner` | 澄清意图、边界、非目标、tier 和验收理解。 |
+| `plan-reviewer` | 形成并审核技术方案、硬约束、任务、测试、风险和验收标准。 |
+| `implementer` | 仅实施已确认任务并返回验证证据。 |
+| `code-reviewer` | 只读审核并返回 findings。 |
+| `summarizer` | 记录成果、验证、剩余风险和归档历史。 |
 
-## 日常命令
+| 决策点 | 时机 | 用户确认内容 |
+|---|---|---|
+| DP1 | 需求澄清后 | 意图、范围、排除项、tier 和验收理解。 |
+| DP2 | 技术方案与计划审核后 | 设计、依赖、风险、硬约束、测试和验收标准。 |
+| DP3 | 修改产品代码前 | 明确授权开始实施。 |
+| DP4 | L/XL 每批完成后 | 接受本批证据和下一批范围。 |
 
-统一使用 `concord <子命令> [参数]`。不带子命令时，开始或继续当前 focus 需求。
+## 审核与 Git 协议
+
+客观事实和硬约束高于顺从或多数意见。方案审核由主审先写方案，其他已配置模型再并行只读复审；代码审核全部并行。主会话校验证据，删除无依据项并对等价 finding 去重，以集合并集方式合并所有有效 finding。审核调用失败时重试一次，方案审核最多三轮。实施全过程保持串行。
+
+多模型审核通过 `~/.codex/concord/models.json` 显式开启；原有对象格式仍是默认的单模型行为：
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "plan-reviewer": [
+      {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+      {"model": "gpt-5.6-terra", "reasoning_effort": "high"}
+    ],
+    "code-reviewer": [
+      {"model": "gpt-5.6-sol", "reasoning_effort": "high"},
+      {"model": "gpt-5.6-terra", "reasoning_effort": "high"}
+    ]
+  }
+}
+```
+
+只有审核角色可配置 1 至 4 个互不重复的 profile。所有 reviewer 都必须完成；调用失败重试一次后仍失败，审核按不完整处理并阻止推进。
+
+审核通过后，Concord 先把完整 reviewer 集合和已审核 diff 指纹写入机器门禁，再按 config language 展示不超过 50 个字符的 Conventional Commit 建议和拟提交的当前需求文件。只有用户明确确认后才提交；确认或跳过后直接进入 summarizer，绝不自动 push。
+
+## 维护命令
+
+正常生命周期通过对话推进。仅保留以下维护子命令族：
 
 | 命令 | 用途 |
 |---|---|
-| `concord` | 开始或继续当前需求 |
-| `concord new "<需求>"` | 创建新需求 |
-| `concord continue` | 继续当前 focus |
-| `concord list` | 查看需求列表 |
-| `concord focus <序号\|GUID\|名称>` | 切换 focus |
-| `concord config` | 查看项目级 Concord 配置 |
-| `concord config language <cn\|en>` | 设置生成文档语言 |
-| `concord review` | 执行只读代码审核 |
-| `concord summary` | 生成需求总结 |
-| `concord rollback <阶段>` | 回退或重开阶段 |
-| `concord model` | 查看模型路由 |
-| `concord model apply` | 从用户消息里提取并应用模型 JSON |
-| `concord model apply-file <path>` | 从 JSON 文件应用模型配置 |
-| `concord model role <role>` | 查看某个角色的模型 |
-| `concord model spawn <role> <task>` | 预览 spawn request |
-| `concord link` | 查看项目级外部项目 |
-| `concord link add <名称> <路径>` | 添加外部项目 |
-| `concord link scan` | 扫描兄弟项目 |
-| `concord link resolve <名称\|key>` | 解析外部项目路径 |
-| `concord standard` | 查看 review standards |
-| `concord standard edit` | 编辑项目级审核标准 |
-| `concord resolve` | 维护命令：修复需求索引冲突 |
-| `concord decision-test` | 开发命令：测试决策点停顿 |
+| `concord list` | 查看需求列表。 |
+| `concord focus <seq\|GUID\|name>` | 切换当前需求。 |
+| `concord rollback <phase>` | 记录原因并回退到早期阶段。 |
+| `concord config ...` | 查看或修改项目配置。 |
+| `concord link ...` | 管理外部项目引用。 |
+| `concord model ...` | 查看或应用角色模型路由。 |
+| `concord standard ...` | 查看或编辑审核标准。 |
+| `concord resolve` | 修复需求索引或序号冲突。 |
 
-用户常用子命令支持三种输入：严格子命令、JSON/表格等结构化块、自然语言。自然语言不明确时，Concord 应先展示理解结果并等待确认。
+## 状态与并发
 
-## 文档语言
+`.concord/state.md` 是唯一活动机器状态。YAML frontmatter 是机器可读源，Markdown 正文是 runtime 生成的人类可读投影。只有主会话能通过 runtime 写状态，spawn 出的 agent 不写 state。
 
-Concord 默认把工作流文档写成中文。
+每次 `spawn_agent` 前，主会话必须 acquire operation lock。agent 返回后，主会话校验产物、记录 event、更新 pending/transition，最后 release 同一个 lock。每次写入都使用最新 `expected_revision`。
 
-项目级语言配置在：
+`.concord/state.json` 仅为旧版迁移源。迁移到 `state.md` 后保留带时间戳的备份，不再参与日常运行。
 
-```text
-.concord/config.json
-```
+## 项目配置
 
-默认内容：
+可提交的共享配置位于 `.concord/config.json`：
 
 ```json
 {
@@ -71,134 +131,54 @@ Concord 默认把工作流文档写成中文。
 }
 ```
 
-使用 `concord config language cn` 切换到中文，使用 `concord config language en` 切换到英文。像“文档都用中文”“Concord 文档改成英文”这类明确自然语言，也按同一个配置命令处理。
+本机 `workspace_root` 和外部项目 `links` 位于不提交的 `.concord/config.local.json`，本机值覆盖共享值。`.concord/links.local.json` 只用于迁移到 `config.local.json`。
 
-这个配置影响 Concord 生成的需求文档、技术方案、审核记录、实施记录、测试计划、验收标准、代码审核报告和总结。固定协议 token 保持原样，例如 `S/M/L/XL`、`GUID`、`DP1`、角色名、路径、命令和代码标识符。
+生成的工作流文档遵循语言配置。`S/M/L/XL`、`GUID`、DP 名称、角色名、路径、命令和代码标识符等固定协议 token 保持不变。
+
+## 项目文档
+
+初始化必须扫描真实仓库，包括 manifest、构建文件、源码与测试目录、脚本、依赖、编码约定和现有说明，并用这些事实填充 `docs/concord/CONCORD.md`，不能保留空白模板。
+
+项目档案包含项目简介、目标与边界、技术栈、依赖库、核心模块、开发命令、编码规范与约束、需求统计、当前焦点、当前模型路由、外部项目、需求索引和近期活动。
+
+需求产物目录为：
+
+```text
+docs/concord/<seq>_<name>_<tier>/
+```
+
+GUID 是状态、委派、事件和 commit 关联的稳定身份；目录名只是展示信息。Concord 不创建第二份项目元数据文档。
+
+## 外部项目
+
+可分享的外部项目名称、引用键、类型和用途写入 `docs/concord/CONCORD.md`；绝对路径只写入 `.concord/config.local.json`。Concord 在原位置解析并读取外部源码，不把外部项目复制到当前仓库。
 
 ## 安装
 
-在仓库根目录运行：
+在本仓库运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
 ```
 
-或者：
+或：
 
 ```bash
 bash scripts/install.sh
 ```
 
-Dry run：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
-```
-
-```bash
-bash scripts/install.sh --dry-run
-```
-
-安装脚本会把 Concord 文件和 runtime 复制到 `~/.codex/`，清理旧的分散入口，缺失时创建 `~/.codex/concord/models.json`，写入 `~/.codex/concord/manifest.json`，并确保 `~/.codex/config.toml` 包含：
+安装后重启 Codex，并确保 `~/.codex/config.toml` 已启用 multi-agent：
 
 ```toml
 [features]
 multi_agent = true
 ```
 
-重启 Codex 后，应该能看到 `concord` 和 `install-concord`。
-
-## 模型路由
-
-默认配置在：
-
-```text
-references/codex-model-routing.json
-```
-
-用户覆盖配置在：
-
-```text
-~/.codex/concord/models.json
-```
-
-每个角色直接配置 `model` 和可选 `reasoning_effort`：
-
-```json
-{
-  "version": 1,
-  "roles": {
-    "planner": {
-      "model": "gpt-5.6-terra",
-      "reasoning_effort": "medium"
-    },
-    "implementer": {
-      "model": "gpt-5.5",
-      "reasoning_effort": "medium"
-    }
-  }
-}
-```
-
-不支持的字段会报错，例如 `service_tier`、`access`、`permissions`。只读审核由 `code-reviewer` 角色纪律保证，不是 Codex 硬权限字段。
-
-旧 `models.toml` 只作为迁移 fallback 读取。新安装只写 JSON。
-
-## 工作流
-
-| 级别 | 典型范围 | 流程 |
-|---|---|---|
-| S | 一两个文件、无设计风险 | 实施、测试、审核 |
-| M | 小型局部变更 | DP1、计划、实施、审核 |
-| L | 跨模块或多文件变更 | 完整生命周期，包含 DP1-DP4 |
-| XL | 大型重构或子系统级工作 | 完整生命周期，多轮实施和复审 |
-
-决策点：
-
-| 决策点 | 时机 | 目的 |
-|---|---|---|
-| DP1 | 需求确认后 | 确认需求理解 |
-| DP2 | 技术方案完成后 | 确认方案、边界、风险和验收标准 |
-| DP3 | 实施开始前 | 确认可以动代码 |
-| DP4 | L/XL 分批实施期间 | 确认上一批结果和下一批范围 |
-
-## 项目文件
-
-目标项目的工作流文档生成在 `docs/concord/`：
-
-```text
-docs/concord/
-  CONCORD.md
-  0001_批量导入用户_L/
-    批量导入用户.md
-    00需求/
-    01技术方案/
-    02计划审核/
-    03实施/
-    04代码审核/
-    05总结/
-```
-
-当前设计文档在 `docs/设计文档/`。
-
-## 外部项目
-
-外部项目引用是项目级上下文：
-
-- `docs/concord/CONCORD.md` 只记录名称、引用键、类型、用途。
-- `.concord/links.local.json` 记录本机路径，不进 git。
-- `~/.codex/concord/links.json` 是可选的个人 fallback。
-- `concord link scan` 从当前项目逐级向上扫描，每层只扫描直接子目录。
-
 ## 验证
 
 ```bash
-python -m unittest
+python -m unittest -v tests.test_codex_entrypoint_skills
 python scripts/validate-concord.py
-python -m py_compile scripts/validate-concord.py scripts/codex_model_router.py scripts/codex_installer_config.py runtime/concord_runtime_cli.py runtime/concord_runtime/model_routing.py runtime/concord_runtime/state.py
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
-bash -n scripts/install.sh
-git diff --check
 ```
 
 ## License

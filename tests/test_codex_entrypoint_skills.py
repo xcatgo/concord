@@ -30,32 +30,54 @@ class CodexEntrypointSkillTests(unittest.TestCase):
 
         self.assertEqual(expected, present)
 
-    def test_concord_dispatcher_documents_required_subcommands(self):
+    def test_concord_dispatcher_keeps_only_maintenance_subcommands(self):
         text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
 
         for subcommand in (
-            "concord new",
             "concord list",
             "concord focus",
             "concord config",
             "concord config language",
-            "concord review",
-            "concord summary",
             "concord rollback",
             "concord model apply",
             "concord link scan",
             "concord standard",
             "concord resolve",
-            "concord decision-test",
         ):
             self.assertIn(subcommand, text)
+        for lifecycle_command in (
+            "concord new",
+            "concord continue",
+            "concord review",
+            "concord summary",
+        ):
+            self.assertNotIn(lifecycle_command, text)
+
+    def test_natural_language_workflow_requires_deterministic_agent_handoff(self):
+        text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+
+        self.assertIn("state next-action", text)
+        self.assertIn("state requirement add", text)
+        self.assertIn("state lock recover", text)
+        self.assertIn("spawn_agent", text)
+        self.assertIn("planner", text)
+        self.assertIn("plan-reviewer", text)
+        self.assertIn("implementer", text)
+        self.assertIn("code-reviewer", text)
+        self.assertIn("summarizer", text)
+        self.assertIn("DP1", text)
+        self.assertIn("DP4", text)
+        self.assertIn("Do not ask the user to invoke Concord again", text)
 
     def test_concord_dispatcher_requires_configured_document_language(self):
         text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
 
         self.assertIn(".concord/config.json", text)
+        self.assertIn(".concord/config.local.json", text)
         self.assertIn('"language": "cn"', text)
         self.assertIn("All generated workflow documents must follow", text)
+        self.assertIn("config read", text)
+        self.assertIn("config write", text)
 
     def test_code_reviewer_contract_is_read_only(self):
         text = (ROOT / "agents" / "code-reviewer.md").read_text(encoding="utf-8").lower()
@@ -64,11 +86,118 @@ class CodexEntrypointSkillTests(unittest.TestCase):
         self.assertIn("return findings", text)
         self.assertNotIn("write the structured review", text)
 
-    def test_command_entrypoint_is_compatibility_forwarder(self):
+    def test_communication_contract_keeps_facts_and_constraints_authoritative(self):
+        text = (ROOT / "references" / "communication-principles.md").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("Objective facts and hard constraints take precedence", text)
+        self.assertIn("must not be overridden by agreement", text)
+
+        for role in ("planner", "plan-reviewer", "implementer", "code-reviewer", "summarizer"):
+            with self.subTest(role=role):
+                role_text = (ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8")
+                self.assertIn("Objective facts and hard constraints", role_text)
+
+    def test_review_protocol_defines_parallel_evidence_based_consensus(self):
+        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+        plan_reviewer = (ROOT / "agents" / "plan-reviewer.md").read_text(encoding="utf-8")
+        code_reviewer = (ROOT / "agents" / "code-reviewer.md").read_text(encoding="utf-8")
+
+        for phrase in (
+            "primary plan reviewer writes the plan first",
+            "parallel read-only secondary reviews",
+            "All code reviews run in parallel",
+            "validate cited evidence",
+            "set-union merge",
+            "retry once",
+            "maximum of three plan-review rounds",
+            "Implementation remains serial",
+            "after the retry fails, block",
+            "review aggregate",
+        ):
+            self.assertIn(phrase, skill)
+
+        self.assertIn("primary plan reviewer", plan_reviewer)
+        self.assertIn("read-only secondary reviewer", plan_reviewer)
+        self.assertIn("maximum of three plan-review rounds", plan_reviewer)
+        self.assertIn("run in parallel", code_reviewer)
+        self.assertIn("evidence", code_reviewer)
+
+    def test_approved_review_requires_commit_confirmation_and_never_pushes(self):
+        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+
+        for phrase in (
+            "configured document language",
+            "Conventional Commit",
+            "50 characters or fewer",
+            "current requirement files",
+            "explicit user confirmation",
+            "Never push automatically",
+            "state commit propose",
+            "git inspect",
+            "git execute",
+        ):
+            self.assertIn(phrase, skill)
+
+    def test_public_docs_explain_review_and_git_protocol(self):
+        english = (ROOT / "README.md").read_text(encoding="utf-8")
+        chinese = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+        workflow = (ROOT / "references" / "workflow-guide.md").read_text(encoding="utf-8")
+
+        self.assertIn("primary reviewer", english)
+        self.assertIn("never pushes automatically", english.lower())
+        self.assertIn("主审", chinese)
+        self.assertIn("绝不自动 push", chinese)
+        self.assertIn("证据", workflow)
+        self.assertIn("最多三轮", workflow)
+
+    def test_all_agent_contracts_leave_state_to_main_session(self):
+        for role in ("planner", "plan-reviewer", "implementer", "code-reviewer", "summarizer"):
+            with self.subTest(role=role):
+                text = (ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8")
+                self.assertNotIn(".concord/state.json", text)
+                self.assertIn("Do not edit `.concord/state.md`", text)
+
+    def test_command_entrypoint_explains_natural_language_usage(self):
         text = (ROOT / "commands" / "concord.md").read_text(encoding="utf-8")
 
         self.assertIn("skills/concord/SKILL.md", text)
-        self.assertNotIn("| `concord new", text)
+        self.assertIn("concord, add", text.lower())
+        self.assertIn("plain natural language", text.lower())
+        self.assertIn("maintenance", text.lower())
+        self.assertNotIn("concord new", text)
+
+    def test_project_archive_template_is_detailed_and_project_md_is_obsolete(self):
+        archive = (ROOT / "docs" / "concord" / "CONCORD.md").read_text(encoding="utf-8")
+        for heading in (
+            "项目简介",
+            "目标与边界",
+            "技术栈",
+            "依赖库",
+            "核心模块",
+            "开发命令",
+            "需求统计",
+            "当前焦点",
+            "外部项目",
+            "需求索引",
+            "近期活动",
+        ):
+            self.assertIn(heading, archive)
+
+        protocol_files = [
+            ROOT / "skills" / "concord" / "SKILL.md",
+            ROOT / "commands" / "concord.md",
+            ROOT / "references" / "workflow-guide.md",
+        ]
+        for path in protocol_files:
+            self.assertNotIn(".concord/project.md", path.read_text(encoding="utf-8"))
+
+    def test_gitignore_tracks_shared_config_only(self):
+        text = (ROOT / ".gitignore").read_text(encoding="utf-8")
+
+        self.assertIn("!.concord/config.json", text)
+        self.assertNotIn("!.concord/config.local.json", text)
 
 
 if __name__ == "__main__":

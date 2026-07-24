@@ -95,6 +95,12 @@ class InstallerDryRunTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr + result.stdout)
             self.assertTrue((codex_home / "concord" / "runtime" / "concord_runtime_cli.py").exists())
             self.assertTrue((codex_home / "concord" / "runtime" / "concord_runtime").is_dir())
+            self.assertTrue(
+                (codex_home / "concord" / "runtime" / "concord_runtime" / "git_commit.py").exists()
+            )
+            self.assertTrue(
+                (codex_home / "concord" / "runtime" / "concord_runtime" / "review.py").exists()
+            )
             self.assertTrue((codex_home / "concord" / "manifest.json").exists())
             self.assertTrue((codex_home / "concord" / "models.json").exists())
             self.assertFalse((codex_home / "concord" / "config.json").exists())

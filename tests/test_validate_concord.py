@@ -63,6 +63,21 @@ class ValidateConcordTests(unittest.TestCase):
         self.assertEqual(1, len(findings))
         self.assertIn("workflow-guide.md", findings[0])
 
+    def test_allows_current_requirement_clarification_phase(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            refs = root / "references"
+            refs.mkdir()
+            (refs / "state-schema.md").write_text(
+                "phase: REQUIREMENT_CLARIFICATION\n",
+                encoding="utf-8",
+            )
+
+            findings = validator.check_legacy_state_schema(root)
+
+        self.assertEqual([], findings)
+
     def test_requires_git_log_to_read_commit_body_for_trailers(self):
         validator = load_validator()
         with tempfile.TemporaryDirectory() as tmp:

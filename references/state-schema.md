@@ -1,60 +1,133 @@
 # Concord 状态结构
 
-位置：`.concord/state.json`
+## 唯一状态源
 
-`state.json` 是唯一机器可读状态源。`docs/concord/CONCORD.md`、需求主文档和阶段文档只作为人类可读投影，不参与状态解析。
+活动状态固定为 `.concord/state.md`。文件由两部分组成：
 
-## 顶层结构
+1. YAML frontmatter：唯一机器可读源，runtime 只从这里读取和校验状态。
+2. Markdown 正文：由 runtime 根据 frontmatter 重新生成的人类可读投影，不参与状态判断。
 
-```json
-{
-  "version": 1,
-  "revision": 0,
-  "focus_requirement": null,
-  "requirements": [],
-  "log": []
-}
+主会话和 agent 都不得手工编辑该文件。所有状态变更必须经过 runtime 原子写入，并携带最近一次读取到的 `expected_revision`。agent 只返回产物或 findings，只有主会话可以写状态。
+
+`.concord/state.json` 仅是旧版本迁移源。迁移完成后改名为带时间戳的 `state.json.migrated-*` 备份；不得继续作为活动状态。若 `state.md` 与 `state.json` 同时存在，应停止并处理双源冲突。
+
+## Frontmatter 结构
+
+```yaml
+---
+version: 2
+revision: 12
+focus_requirement: 550e8400-e29b-41d4-a716-446655440000
+operation_lock: null
+requirements:
+  - guid: 550e8400-e29b-41d4-a716-446655440000
+    seq: "0001"
+    name: 批量导入用户
+    tier: L
+    phase: TECHNICAL_PLAN
+    directory: docs/concord/0001_批量导入用户_L
+    pending: null
+    created_at: 2026-07-24T10:00:00+08:00
+    last_updated: 2026-07-24T10:30:00+08:00
+events: []
+---
 ```
+
+顶层字段：
+
+| 字段 | 规则 |
+|---|---|
+| `version` | 当前为 `2`。 |
+| `revision` | 非负整数，每次原子写入递增。 |
+| `focus_requirement` | 当前需求 GUID 或 `null`，不保存目录名。 |
+| `operation_lock` | 当前 spawn 事务锁或 `null`。全项目同一时间只允许一个活动操作。 |
+| `requirements` | 需求条目列表。GUID 和 seq 均不得重复。 |
+| `events` | 结构化事件日志。 |
 
 ## 需求条目
 
-```json
-{
-  "guid": "550e8400-e29b-41d4-a716-446655440000",
-  "seq": "0001",
-  "name": "批量导入用户",
-  "tier": "L",
-  "phase": "REQUIREMENT_CLARIFICATION",
-  "directory": "docs/concord/0001_批量导入用户_L",
-  "pending": null,
-  "created_at": "2026-07-24T10:00:00+08:00",
-  "last_updated": "2026-07-24T10:00:00+08:00"
-}
+- `guid`：标准 UUID，需求真实且不可变的身份。委派、事件、状态和 commit 关联均使用 GUID。
+- `seq`：四位展示序号。
+- `name`：展示名称。
+- `tier`：首次注册允许 `UNCLASSIFIED`，且此时只能处于 `REQUIREMENT_CLARIFICATION`；planner 分类后必须更新为 `S/M/L/XL`。
+- `phase`：当前 runtime 阶段。
+- `directory`：`docs/concord/<seq>_<name>_<tier>`；可随展示字段调整，不等同于身份。
+- `pending`：等待用户决策、阻塞或回退信息；无待处理事项时为 `null`。
+- `review_gate`：代码审核通过门禁；保存全部预期/已完成 reviewer、审核 diff 指纹和时间。进入 `CODE_REVIEW` 时清空，只有 `state review record` 可写入 pass。
+- `created_at`、`last_updated`：ISO 8601 时间戳。
+
+## 阶段与角色
+
+| 阶段 | `state next-action` 的职责 |
+|---|---|
+| `REQUIREMENT_CLARIFICATION` | spawn `planner` |
+| `REQUIREMENT_CONFIRMED` | spawn `plan-reviewer` |
+| `TECHNICAL_PLAN` | spawn `plan-reviewer` |
+| `PLAN_REVIEW` | spawn `plan-reviewer` |
+| `READY_TO_IMPLEMENT` | 等待 DP3 |
+| `IMPLEMENTING` | spawn `implementer` |
+| `CODE_REVIEW` | spawn `code-reviewer` |
+| `COMPLETED` | spawn `summarizer` |
+| `ARCHIVED` | complete |
+
+具体 tier 可跳过部分阶段，合法相邻转换以 runtime 的 tier path 为准。
+
+## Pending
+
+`pending.type` 支持：
+
+- `decision`：必须包含 `decision_point`（`DP1` 至 `DP4`）和 `question`。
+- `blocked`：必须包含 `reason`，可带 `required_action`。
+- `rollback`：记录 `from`、`to` 和 `reason`。
+- `git_commit`：代码审核通过后保存 `language`、Conventional Commit `message`、A/M/D/R `files`、`diff_fingerprint`、`generated_at` 和本地化 `question`。确认、修改或跳过前不得清除。
+
+决策点必须写入结构化 pending。用户后续普通自然语言答复由主会话解释并清除 pending，再通过合法 transition 推进；不得要求用户再次调用 Concord。
+
+## Operation Lock
+
+活动锁字段包括：`id`、`owner`、`role`、`requirement_guid`、`phase`、`command`、`created_at`、`expires_at`。
+
+每次 spawn 前必须先 acquire。agent 返回后，主会话校验结果，依次持久化 event，以及适用的 pending/transition；这些持锁写入都必须传 `--operation-id <OPERATION_ID>`。全部成功后才 release 对应 ID。spawn 失败也必须记录原因并释放锁。不得覆盖未过期锁、无 ID 写入或释放其他操作的锁；过期锁恢复必须显式记录事件。
+
+## Events
+
+事件至少记录：
+
+```yaml
+- at: 2026-07-24T10:31:00+08:00
+  requirement_guid: 550e8400-e29b-41d4-a716-446655440000
+  actor: planner
+  phase: REQUIREMENT_CLARIFICATION
+  action: requirement-drafted
+  summary: 已生成需求确认文档
+  artifacts:
+    - docs/concord/0001_批量导入用户_L/00需求/02_需求确认.md
 ```
 
-## 阶段枚举
+事件是审计记录，不替代需求条目当前状态。
 
-- `REQUIREMENT_CLARIFICATION`
-- `REQUIREMENT_CONFIRMED`
-- `TECHNICAL_PLAN`
-- `PLAN_REVIEW`
-- `READY_TO_IMPLEMENT`
-- `IMPLEMENTING`
-- `CODE_REVIEW`
-- `COMPLETED`
-- `ARCHIVED`
+## Runtime 操作
 
-## 规则
+```text
+python <runtime> state init .concord/state.md
+python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<seq>_<name>_UNCLASSIFIED"
+python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state read .concord/state.md
+python <runtime> state next-action .concord/state.md
+python <runtime> state lock acquire .concord/state.md <GUID> --expected-revision <REV> --owner main-session --role <ROLE> --command "<summary>"
+python <runtime> state event append .concord/state.md <GUID> --expected-revision <REV> --actor <ACTOR> --action <ACTION> --summary "<summary>" --artifact <PATH> --operation-id <OPERATION_ID>
+python <runtime> state pending set .concord/state.md <GUID> --expected-revision <REV> --type decision --decision-point DP1 --question "<question>" --operation-id <OPERATION_ID>
+python <runtime> state pending clear .concord/state.md <GUID> --expected-revision <REV>
+python <runtime> state transition .concord/state.md <GUID> <PHASE> --expected-revision <REV> --operation-id <OPERATION_ID>
+python <runtime> state lock release .concord/state.md <OPERATION_ID> --expected-revision <REV>
+python <runtime> state lock recover .concord/state.md <OPERATION_ID> --expected-revision <REV> --reason "<reason>"
+python <runtime> state review record .concord/state.md <GUID> --expected-revision <REV> --input <aggregate.json> --expected-reviewer <ID> --diff-fingerprint <SHA256> --operation-id <OPERATION_ID>
+python <runtime> state commit propose .concord/state.md <GUID> --expected-revision <REV> --input <proposal.json> --operation-id <OPERATION_ID>
+python <runtime> state commit record .concord/state.md <GUID> --expected-revision <REV> --commit-hash <HASH>
+python <runtime> state commit skip .concord/state.md <GUID> --expected-revision <REV> --reason "<reason>"
+python <runtime> review aggregate --input <reviews.json> --expected-reviewer <ID> [--expected-reviewer <ID> ...]
+python <runtime> git inspect <project-root> --file <PATH>
+python <runtime> git execute <project-root> --message "<message>" --expected-fingerprint <SHA256> --file <PATH>
+```
 
-- `guid` 不可变，作为需求稳定身份。
-- `seq`、`name`、`tier` 组成展示目录名。
-- `tier` 只允许 `S/M/L/XL`。
-- `focus_requirement` 保存 GUID，不保存目录名。
-- 顶层不保存 `focus_phase`，当前阶段从 focus 需求条目的 `phase` 推导。
-- 所有写入必须提供读取时看到的 `expected_revision`。
-- 写入必须通过 runtime 完成，并使用原子替换。
-- 外部项目路径不写入 `state.json`，统一由 `.concord/links.local.json` 或 `~/.codex/concord/links.json` 解析。
-
-## 旧状态迁移
-
-旧 `.concord/state.md` 只作为显式一次性迁移输入。迁移成功后，runtime 把旧文件移动为 `state.md.migrated-*` 备份；迁移失败时不得改动旧文件。
+每一步都使用上一步返回的新 revision。冲突时重新读取并计算下一动作，不得强行覆盖。
