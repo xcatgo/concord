@@ -37,15 +37,23 @@ class ConcordRuntimeCliTests(unittest.TestCase):
 
         action = json.loads(self.run_cli("state", "next-action", self.state_path).stdout)
         self.assertEqual("wait_user", action["kind"])
+        next_seq = json.loads(
+            self.run_cli("state", "requirement", "next-seq", self.state_path).stdout
+        )
+        self.assertEqual({"seq": "0000"}, next_seq)
 
         registered = json.loads(
             self.run_cli(
                 "state", "requirement", "add", self.state_path,
                 "--expected-revision", "1", "--name", "批量导入", "--tier", "M",
-                "--directory", "docs/concord/0001_批量导入_M",
+                "--directory", "docs/concord/0000_批量导入_M",
             ).stdout
         )
         self.assertIsNotNone(registered["focus_requirement"])
+        next_seq = json.loads(
+            self.run_cli("state", "requirement", "next-seq", self.state_path).stdout
+        )
+        self.assertEqual({"seq": "0001"}, next_seq)
         action = json.loads(self.run_cli("state", "next-action", self.state_path).stdout)
         self.assertEqual("spawn", action["kind"])
         self.assertEqual("planner", action["role"])

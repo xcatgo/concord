@@ -229,6 +229,13 @@ def _seq_from_directory(directory: str) -> str:
     return _directory_parts(directory)[0]
 
 
+def next_requirement_seq(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> str:
+    state = load_state(state_or_path) if not isinstance(state_or_path, dict) else state_or_path
+    validate_state(state)
+    used = [int(str(item["seq"])) for item in state["requirements"]]
+    return f"{(max(used) + 1) if used else 0:04d}"
+
+
 def _normalize_requirement_directory(directory: str) -> str:
     normalized = str(directory).replace("\\", "/").strip()
     if (

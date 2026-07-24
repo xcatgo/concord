@@ -5,7 +5,7 @@
 文件名直接使用需求名，例如：
 
 ```text
-docs/concord/0001_批量导入用户_L/批量导入用户.md
+docs/concord/0000_批量导入用户_L/批量导入用户.md
 ```
 
 ```yaml
@@ -23,6 +23,20 @@ created_at: YYYY-MM-DD HH:MM
 last_updated: YYYY-MM-DD HH:MM
 ---
 ```
+
+## 编号约定
+
+阶段文档正文必须使用稳定编号，便于后续计划、实施、审核和总结引用：
+
+- `REQ-001`：需求项
+- `SCOPE-001`：范围项
+- `NONGOAL-001`：非目标
+- `CONSTRAINT-001`：硬约束
+- `AC-001`：验收标准
+- `RISK-001`：风险
+- `TASK-001`：实施任务
+- `Q-001`：开放问题
+- `FINDING-001`：审核发现
 
 ## 目录
 

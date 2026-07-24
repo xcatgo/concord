@@ -57,6 +57,7 @@ class CodexEntrypointSkillTests(unittest.TestCase):
         text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
 
         self.assertIn("state next-action", text)
+        self.assertIn("state requirement next-seq", text)
         self.assertIn("state requirement add", text)
         self.assertIn("state lock recover", text)
         self.assertIn("spawn_agent", text)
@@ -119,6 +120,18 @@ class CodexEntrypointSkillTests(unittest.TestCase):
             with self.subTest(path=path):
                 text = path.read_text(encoding="utf-8")
                 self.assertIn("## 目录", text)
+
+        for path in (
+            ROOT / "agents" / "planner.md",
+            ROOT / "agents" / "plan-reviewer.md",
+            ROOT / "agents" / "implementer.md",
+            ROOT / "agents" / "code-reviewer.md",
+            ROOT / "agents" / "summarizer.md",
+            ROOT / "references" / "requirement-doc-template.md",
+        ):
+            with self.subTest(numbered_content=path):
+                text = path.read_text(encoding="utf-8")
+                self.assertRegex(text, r"(REQ-001|AC-001|TASK-001|FINDING-001)")
 
         summarizer = (ROOT / "agents" / "summarizer.md").read_text(encoding="utf-8")
         skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
@@ -214,7 +227,9 @@ class CodexEntrypointSkillTests(unittest.TestCase):
             with self.subTest(role=role):
                 text = (ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8")
                 self.assertNotIn(".concord/state.json", text)
+                self.assertNotIn(".concord/project.md", text)
                 self.assertIn("Do not edit `.concord/state.md`", text)
+                self.assertIn("docs/concord/CONCORD.md", text)
 
     def test_command_entrypoint_explains_natural_language_usage(self):
         text = (ROOT / "commands" / "concord.md").read_text(encoding="utf-8")

@@ -74,6 +74,21 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         self.assertEqual("Demo", self.runtime.load_state(self.state_path)["requirements"][0]["name"])
         self.assertIsNone(self.runtime.load_state(self.state_path)["requirements"][0]["assurance"])
 
+    def test_next_requirement_seq_starts_at_zero_and_increments(self):
+        state = self.runtime.initial_state()
+
+        self.assertEqual("0000", self.runtime.next_requirement_seq(state))
+
+        first = self.runtime.new_requirement(
+            "Demo", "S", "docs/concord/0000_Demo_S", language="en"
+        )
+        second = self.runtime.new_requirement(
+            "Demo 2", "S", "docs/concord/0003_Demo_2_S", language="en"
+        )
+        state["requirements"].extend([first, second])
+
+        self.assertEqual("0004", self.runtime.next_requirement_seq(state))
+
     def test_assurance_round_trip_and_next_action_projection(self):
         guid, written = self._write_requirement("S")
         written["requirements"][0]["assurance"] = {

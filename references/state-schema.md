@@ -21,11 +21,11 @@ focus_requirement: 550e8400-e29b-41d4-a716-446655440000
 operation_lock: null
 requirements:
   - guid: 550e8400-e29b-41d4-a716-446655440000
-    seq: "0001"
+    seq: "0000"
     name: 批量导入用户
     tier: L
     phase: TECHNICAL_PLAN
-    directory: docs/concord/0001_批量导入用户_L
+    directory: docs/concord/0000_批量导入用户_L
     workflow_type: standard
     maintenance: null
     assurance:
@@ -53,7 +53,7 @@ events: []
 ## 需求条目
 
 - `guid`：标准 UUID，需求真实且不可变的身份。委派、事件、状态和 commit 关联均使用 GUID。
-- `seq`：四位展示序号。
+- `seq`：四位展示序号，由 `state requirement next-seq` 分配；空项目首个需求为 `0000`，后续需求递增。已有状态迁移时保留原序号，不自动重排。
 - `name`：展示名称。
 - `tier`：首次注册允许 `UNCLASSIFIED`，且此时只能处于 `REQUIREMENT_CLARIFICATION`；planner 分类后必须更新为 `S/M/L/XL`。
 - `phase`：当前 runtime 阶段。
@@ -169,7 +169,7 @@ Batch 规则：
   action: requirement-drafted
   summary: 已生成需求确认文档
   artifacts:
-    - docs/concord/0001_批量导入用户_L/00需求/02_需求确认.md
+    - docs/concord/0000_批量导入用户_L/00需求/02_需求确认.md
 ```
 
 事件是审计记录，不替代需求条目当前状态。
@@ -178,6 +178,7 @@ Batch 规则：
 
 ```text
 python <runtime> state init .concord/state.md
+python <runtime> state requirement next-seq .concord/state.md
 python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<four-digit-seq>_<localized-name>_UNCLASSIFIED"
 python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<same-four-digit-seq>_<localized-name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>

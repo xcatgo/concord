@@ -93,6 +93,8 @@ def main(argv: list[str]) -> int:
 
     requirement_parser = state_sub.add_parser("requirement")
     requirement_sub = requirement_parser.add_subparsers(dest="requirement_command")
+    requirement_next_seq = requirement_sub.add_parser("next-seq")
+    requirement_next_seq.add_argument("path")
     requirement_add = requirement_sub.add_parser("add")
     requirement_add.add_argument("path")
     requirement_add.add_argument("--expected-revision", type=int, required=True)
@@ -347,6 +349,9 @@ def main(argv: list[str]) -> int:
                     language,
                 )
             )
+            return 0
+        if args.state_command == "requirement" and args.requirement_command == "next-seq":
+            _print({"seq": state.next_requirement_seq(Path(args.path))})
             return 0
         if args.state_command == "requirement" and args.requirement_command == "focus":
             _print(state.set_focus(Path(args.path), args.guid, args.expected_revision, args.operation_id))

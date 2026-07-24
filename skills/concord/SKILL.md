@@ -21,7 +21,7 @@ Users may include assurance preference in natural language, for example `concord
 
 Broad maintenance requests such as `concord, clean up the order module and fix small bugs` are a maintenance work package, not a command mode. Treat them as one focused requirement with a bounded backlog and batches. The planner must establish the boundary, stop condition, upgrade rules, and initial backlog before implementation. New issues from the user, implementer, or reviewer enter the backlog first; they must not silently expand the current batch.
 
-On the first explicit requirement, initialize or migrate `.concord/state.md`, register and focus it as `UNCLASSIFIED`, then immediately run the runtime `state next-action`. Its first lifecycle action must be `kind: spawn` with role `planner`; acquire the operation lock and call `spawn_agent` in the same turn. Do not replace this handoff with main-session planning, and do not pause merely to ask whether planning may begin. After the planner classifies it as S/M/L/XL, rename the provisional requirement directory and persist both final tier and directory with `state requirement tier` before DP1 or any transition.
+On the first explicit requirement, initialize or migrate `.concord/state.md`, call `state requirement next-seq` to allocate the display sequence, register and focus it as `UNCLASSIFIED`, then immediately run the runtime `state next-action`. The first allocated sequence in an empty project is `0000`; existing requirements keep their current sequence and new requirements use the next unused four-digit value. Its first lifecycle action must be `kind: spawn` with role `planner`; acquire the operation lock and call `spawn_agent` in the same turn. Main-session preflight is limited to bootstrapping state, configuration, project archive availability, and raw context needed for the handoff. Do not replace this handoff with main-session planning, feasibility conclusions, architecture conclusions, or a full code analysis, and do not pause merely to ask whether planning may begin. After the planner classifies it as S/M/L/XL, rename the provisional requirement directory and persist both final tier and directory with `state requirement tier` before DP1 or any transition.
 
 After a decision point or agent result, the user confirms, corrects, or continues in plain natural language, for example `The scope is correct, start implementation`. Interpret that message against the focused requirement, update state through the runtime, run `state next-action`, and continue. **Do not ask the user to invoke Concord again.**
 
@@ -66,7 +66,7 @@ Initialization creates only:
 
 Before filling `docs/concord/CONCORD.md`, scan the real repository: manifests and build files, source layout, test layout, developer scripts, dependency declarations, existing conventions, and relevant documentation. Populate every applicable section with observed facts. Never leave the distributed template unchanged or retain empty placeholder rows as project documentation.
 
-Do not create an additional project metadata file. `docs/concord/CONCORD.md` is the project archive and index.
+Do not create or require any additional project metadata file. `docs/concord/CONCORD.md` is the project archive and index.
 
 ## Configuration
 
@@ -110,6 +110,7 @@ Use the installed deterministic runtime, normally `~/.codex/concord/runtime/conc
 
 ```text
 python <runtime> state init .concord/state.md
+python <runtime> state requirement next-seq .concord/state.md
 python <runtime> state requirement add .concord/state.md --expected-revision <REV> --name "<name>" --directory "docs/concord/<four-digit-seq>_<localized-name>_UNCLASSIFIED"
 python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<same-four-digit-seq>_<localized-name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
@@ -224,7 +225,7 @@ Reviewer duties:
 
 For maintenance packages, `state next-action` is batch-aware. A focused requirement with open backlog items but no frozen batch returns `wait_user` with `decision_point: BATCH_FREEZE` and a `proposed_batch`. A focused requirement with a frozen batch at `READY_TO_IMPLEMENT` returns `spawn implementer` for that batch. After `state maintenance batch complete`, the requirement returns to `READY_TO_IMPLEMENT` and waits for the user to continue with another batch, add more discoveries, or summarize. The workflow must freeze the batch and must not silently expand it.
 
-Every generated phase document must start with a title/frontmatter followed by `## 目录` before substantive content.
+Every generated phase document must start with a title/frontmatter followed by `## 目录` before substantive content. The body must use stable numbered sections and stable item IDs for cross-stage references: `REQ-001` for requirements, `SCOPE-001` for scope items, `NONGOAL-001` for non-goals, `CONSTRAINT-001` for hard constraints, `AC-001` for acceptance criteria, `RISK-001` for risks, `TASK-001` for implementation tasks, `Q-001` for open questions, and `FINDING-001` for review findings.
 
 ## Review Orchestration
 
@@ -280,6 +281,6 @@ At a decision point, set structured decision pending and return the exact questi
 
 ## Project And Requirement Documents
 
-`docs/concord/CONCORD.md` is the project-level archive. Requirement artifacts live at `docs/concord/<four-digit-seq>_<localized-name>_<tier>/...`. GUID is the immutable identity used for state, delegation, events, and commit association; the directory name is mutable display metadata. The sequence is always four digits, for example `0001_统一签章Java调用_L`; `001_unified_signature_java_L` is invalid when the configured language is `cn`.
+`docs/concord/CONCORD.md` is the project-level archive. Requirement artifacts live at `docs/concord/<four-digit-seq>_<localized-name>_<tier>/...`. GUID is the immutable identity used for state, delegation, events, and commit association; the directory name is mutable display metadata. The sequence is allocated by `state requirement next-seq`, starts at `0000` for an empty project, and is always four digits, for example `0000_统一签章Java调用_L`; `001_unified_signature_java_L` is invalid when the configured language is `cn`.
 
 If an implementation needs an external project, first read its shareable declaration in `docs/concord/CONCORD.md`, resolve the key through merged project configuration, and read the external source in place. Do not copy it into the current repository and do not write absolute local paths into committed documents.
