@@ -69,6 +69,23 @@ class CodexEntrypointSkillTests(unittest.TestCase):
         self.assertIn("DP4", text)
         self.assertIn("Do not ask the user to invoke Concord again", text)
 
+    def test_planner_outputs_assurance_signals_for_runtime_decision(self):
+        planner = (ROOT / "agents" / "planner.md").read_text(encoding="utf-8")
+        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+        template = (ROOT / "references" / "requirement-doc-template.md").read_text(
+            encoding="utf-8"
+        )
+
+        for phrase in (
+            "requested_assurance",
+            "risk_signals",
+            "recommended_assurance",
+        ):
+            self.assertIn(phrase, planner)
+            self.assertIn(phrase, template)
+        self.assertIn("runtime decision is authoritative", skill)
+        self.assertIn("planner recommendation", skill)
+
     def test_concord_dispatcher_requires_configured_document_language(self):
         text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
 

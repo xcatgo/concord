@@ -115,7 +115,7 @@ Every write uses the revision returned by the immediately preceding runtime read
 
 Only the main session may run state write operations. Agent messages must include the requirement GUID and directory, but agents return results to the main session instead of writing state.
 
-After planner classification and before DP1, the main session must decide and persist assurance for the focused requirement. Prefer `state assurance decide` with merged config, any user-stated preference, requirement text, affected paths, and planner risk signals. Use `state assurance set` only when the mode and reason are already explicit. A user request for `light` cannot override hard risks such as security, data integrity, permissions, payment, migrations, concurrency, deployment, or public API compatibility; the runtime decision is authoritative when it upgrades to `strict`.
+After planner classification and before DP1, the main session must decide and persist assurance for the focused requirement. The planner must return `requested_assurance`, `risk_signals`, and `recommended_assurance`; treat these as planner recommendation fields, not state. Prefer `state assurance decide` with merged config, any user-stated preference, requirement text, affected paths, and planner risk signals. Use `state assurance set` only when the mode and reason are already explicit. A user request for `light` cannot override hard risks such as security, data integrity, permissions, payment, migrations, concurrency, deployment, or public API compatibility; the runtime decision is authoritative when it upgrades to `strict`.
 
 ## Spawn Transaction
 

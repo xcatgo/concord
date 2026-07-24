@@ -15,6 +15,9 @@ seq: "0000"
 name: <需求名>
 tier: S/M/L/XL
 phase: 需求确认
+requested_assurance: auto|light|strict|null
+risk_signals: []
+recommended_assurance: light|strict
 created_at: YYYY-MM-DD HH:MM
 last_updated: YYYY-MM-DD HH:MM
 ---
@@ -33,6 +36,14 @@ last_updated: YYYY-MM-DD HH:MM
 ## 意图锁
 
 <一句话说明本需求只做什么、不做什么、必须保持什么不变。>
+
+## 保障建议
+
+- requested_assurance: <用户显式要求的 auto/light/strict；未说明时为 null>
+- risk_signals:
+  - <基于需求、代码现状、项目约束或开放问题的风险信号>
+- recommended_assurance: <planner 建议的 light 或 strict>
+- 说明：planner 只给建议，主会话必须调用 runtime `state assurance decide`，最终以 runtime 写入 `.concord/state.md` 的结果为准。
 
 ## 阶段文档
 
