@@ -18,7 +18,7 @@ The current direction is simple:
 |---|---|
 | Core workflow | S/M/L/XL triage, lifecycle state, requirement documents, decision points, intent locks, constraints, review rules |
 | Role registry | `planner`, `plan-reviewer`, `implementer`, `code-reviewer`, `summarizer` prompts |
-| Codex adapter | Resolves per-role JSON model config and builds spawn requests |
+| Codex adapter | Resolves per-role JSON model config, builds spawn requests, and runs deterministic runtime operations |
 
 ## Daily Command
 
@@ -99,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash scripts/install.sh --dry-run
 ```
 
-The installer copies Concord files into `~/.codex/`, removes legacy split entrypoints, creates `~/.codex/concord/models.json` and `~/.codex/concord/config.json` if missing, and ensures `~/.codex/config.toml` contains:
+The installer copies Concord files and runtime into `~/.codex/`, removes legacy split entrypoints, creates `~/.codex/concord/models.json` if missing, writes `~/.codex/concord/manifest.json`, and ensures `~/.codex/config.toml` contains:
 
 ```toml
 [features]
@@ -116,6 +116,12 @@ User overrides live at:
 
 ```text
 ~/.codex/concord/models.json
+```
+
+The installed runtime lives at:
+
+```text
+~/.codex/concord/runtime/concord_runtime_cli.py
 ```
 
 Each role directly declares `model` and optional `reasoning_effort`:
@@ -191,7 +197,7 @@ External projects are project-level context:
 ```bash
 python -m unittest
 python scripts/validate-concord.py
-python -m py_compile scripts/validate-concord.py scripts/codex_model_router.py scripts/codex_installer_config.py
+python -m py_compile scripts/validate-concord.py scripts/codex_model_router.py scripts/codex_installer_config.py runtime/concord_runtime_cli.py runtime/concord_runtime/model_routing.py runtime/concord_runtime/state.py
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash -n scripts/install.sh
 git diff --check

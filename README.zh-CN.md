@@ -99,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash scripts/install.sh --dry-run
 ```
 
-安装脚本会把 Concord 文件复制到 `~/.codex/`，清理旧的分散入口，缺失时创建 `~/.codex/concord/models.json` 和 `~/.codex/concord/config.json`，并确保 `~/.codex/config.toml` 包含：
+安装脚本会把 Concord 文件和 runtime 复制到 `~/.codex/`，清理旧的分散入口，缺失时创建 `~/.codex/concord/models.json`，写入 `~/.codex/concord/manifest.json`，并确保 `~/.codex/config.toml` 包含：
 
 ```toml
 [features]
@@ -195,7 +195,7 @@ docs/concord/
 ```bash
 python -m unittest
 python scripts/validate-concord.py
-python -m py_compile scripts/validate-concord.py scripts/codex_model_router.py scripts/codex_installer_config.py
+python -m py_compile scripts/validate-concord.py scripts/codex_model_router.py scripts/codex_installer_config.py runtime/concord_runtime_cli.py runtime/concord_runtime/model_routing.py runtime/concord_runtime/state.py
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 bash -n scripts/install.sh
 git diff --check

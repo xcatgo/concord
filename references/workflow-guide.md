@@ -35,7 +35,7 @@ concord <子命令> [参数]
 | code-reviewer | 只读代码审核 |
 | summarizer | 阶段总结和归档 |
 
-模型由 `~/.codex/concord/models.json` 在 spawn 时决定。
+模型由 `~/.codex/concord/models.json` 在 spawn 时决定。确定性运行时安装在 `~/.codex/concord/runtime/concord_runtime_cli.py`。
 
 ## 生命周期
 
@@ -68,7 +68,8 @@ Codex 没有硬生命周期暂停。Concord 使用软停顿协议：在决策点
 
 ## 状态文件
 
-- `.concord/state.md`：轻量路由状态和当前 focus。
+- `.concord/state.json`：唯一机器可读状态源、revision 和当前 focus。
+- `.concord/state.md`：旧版显式迁移输入；迁移成功后保留为 `state.md.migrated-*`。
 - `.concord/links.local.json`：本机外部项目路径解析，不进入 git。
 - `docs/concord/CONCORD.md`：项目级档案和需求索引。
 - `docs/concord/<序号>_<需求名>_<S/M/L/XL>/<需求名>.md`：需求主文档。

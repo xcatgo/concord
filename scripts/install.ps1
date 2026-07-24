@@ -7,10 +7,11 @@ Set-StrictMode -Version Latest
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ConcordRoot = Resolve-Path (Join-Path $ScriptDir "..")
-$CodexHome = Join-Path $HOME ".codex"
+$CodexHome = if ($env:CONCORD_CODEX_HOME) { $env:CONCORD_CODEX_HOME } else { Join-Path $HOME ".codex" }
 $ModelsDir = Join-Path $CodexHome "concord"
 $ModelsFile = Join-Path $ModelsDir "models.json"
-$ConcordConfigFile = Join-Path $ModelsDir "config.json"
+$RuntimeDir = Join-Path $ModelsDir "runtime"
+$ManifestFile = Join-Path $ModelsDir "manifest.json"
 $ConfigFile = Join-Path $CodexHome "config.toml"
 
 function Write-Step($Message) {
@@ -45,6 +46,112 @@ function Copy-ConcordTree($Source, $Destination, $Label, [string[]]$PreserveExis
     Copy-Item -LiteralPath $Item.FullName -Destination $Destination -Recurse -Force
   }
   Write-Host "  [OK] $Label -> $Destination"
+}
+
+function Convert-ToRelativeManifestPath($Path) {
+  $Base = (Resolve-Path $CodexHome).Path.TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
+  $Full = (Resolve-Path $Path).Path
+  $Relative = $Full.Substring($Base.Length)
+  return $Relative.Replace("\", "/")
+}
+
+function Get-RelativePathCompat($Base, $Path) {
+  $BaseFull = (Resolve-Path $Base).Path.TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
+  $PathFull = (Resolve-Path $Path).Path
+  return $PathFull.Substring($BaseFull.Length).Replace("\", "/")
+}
+
+function Get-OwnedManifestFiles() {
+  $Owned = New-Object System.Collections.Generic.List[string]
+  $Trees = @(
+    @("agents", "agents", @()),
+    @("skills", "skills", @()),
+    @("commands", "commands", @()),
+    @("references", "references", @("review-standards.md")),
+    @("runtime", "concord/runtime", @())
+  )
+  foreach ($Tree in $Trees) {
+    $Source = Join-Path $ConcordRoot $Tree[0]
+    $TargetPrefix = $Tree[1]
+    $ExcludedNames = [string[]]$Tree[2]
+    if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
+      continue
+    }
+    foreach ($Item in Get-ChildItem -LiteralPath $Source -File -Recurse -Force) {
+      if ($ExcludedNames -contains $Item.Name) {
+        continue
+      }
+      $RelativeToSource = Get-RelativePathCompat $Source $Item.FullName
+      $Owned.Add("$TargetPrefix/$RelativeToSource")
+    }
+  }
+  return [string[]]$Owned
+}
+
+function Test-SafeManifestPath($RelativePath) {
+  if ([System.IO.Path]::IsPathRooted($RelativePath)) {
+    return $false
+  }
+  $Parts = $RelativePath.Replace("\", "/").Split("/")
+  if ($Parts -contains "..") {
+    return $false
+  }
+  if ($Parts[0] -eq "usr") {
+    return $false
+  }
+  if ($RelativePath.Replace("\", "/") -eq "concord/models.json") {
+    return $false
+  }
+  if ($RelativePath.Replace("\", "/") -eq "concord/config.json") {
+    return $false
+  }
+  if ($RelativePath.Replace("\", "/") -eq "references/review-standards.md") {
+    return $false
+  }
+  return $true
+}
+
+function Remove-ObsoleteOwnedFiles([string[]]$NewFiles) {
+  if (-not (Test-Path -LiteralPath $ManifestFile -PathType Leaf)) {
+    return
+  }
+  $Manifest = Get-Content -Raw -Encoding utf8 $ManifestFile | ConvertFrom-Json
+  $Previous = @($Manifest.files)
+  $NewSet = @{}
+  foreach ($File in $NewFiles) {
+    $NewSet[$File] = $true
+  }
+  foreach ($File in $Previous) {
+    if ($NewSet.ContainsKey($File)) {
+      continue
+    }
+    if (-not (Test-SafeManifestPath $File)) {
+      Write-Host "  [KEEP] protected manifest path $File"
+      continue
+    }
+    $Target = Join-Path $CodexHome $File
+    if ($DryRun) {
+      Write-Host "  [DRY] remove obsolete owned file $Target"
+    } elseif (Test-Path -LiteralPath $Target -PathType Leaf) {
+      Remove-Item -LiteralPath $Target -Force
+      Write-Host "  [OK] removed obsolete owned file $Target"
+    }
+  }
+}
+
+function Write-Manifest([string[]]$Files) {
+  $Payload = @{
+    version = 1
+    installed_at = (Get-Date).ToUniversalTime().ToString("o")
+    files = @($Files | Sort-Object)
+  }
+  if ($DryRun) {
+    Write-Host "  [DRY] write manifest $ManifestFile"
+    return
+  }
+  Ensure-Directory $ModelsDir
+  $Payload | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $ManifestFile
+  Write-Host "  [OK] manifest -> $ManifestFile"
 }
 
 function Remove-LegacyEntrypoints() {
@@ -109,11 +216,6 @@ function Enable-MultiAgent() {
     return
   }
   Ensure-Directory $CodexHome
-  if (Test-Path -LiteralPath $ConfigFile -PathType Leaf) {
-    $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    Copy-Item -LiteralPath $ConfigFile -Destination "$ConfigFile.bak-$Stamp" -Force
-    Write-Host "  [OK] backup -> $ConfigFile.bak-$Stamp"
-  }
   $Python = Find-Python
   & $Python $Helper $ConfigFile
   if ($LASTEXITCODE -ne 0) {
@@ -129,11 +231,14 @@ Write-Host " Target : $CodexHome"
 Write-Host "=================================================="
 
 Write-Step "[1/4] Copy Concord Codex components..."
+$OwnedFiles = Get-OwnedManifestFiles
+Remove-ObsoleteOwnedFiles $OwnedFiles
 Copy-ConcordTree (Join-Path $ConcordRoot "agents")     (Join-Path $CodexHome "agents")     "agents"
 Copy-ConcordTree (Join-Path $ConcordRoot "skills")     (Join-Path $CodexHome "skills")     "skills"
 Copy-ConcordTree (Join-Path $ConcordRoot "commands")   (Join-Path $CodexHome "commands")   "commands"
 Copy-ConcordTree (Join-Path $ConcordRoot "references") (Join-Path $CodexHome "references") "references" @("review-standards.md")
 Copy-ConcordTree (Join-Path $ConcordRoot "usr")        (Join-Path $CodexHome "usr")        "usr templates"
+Copy-ConcordTree (Join-Path $ConcordRoot "runtime")    $RuntimeDir                         "runtime"
 
 Write-Step "[2/4] Remove legacy split entrypoints..."
 Remove-LegacyEntrypoints
@@ -142,21 +247,13 @@ Write-Step "[3/4] Install default Concord configuration..."
 Ensure-Directory $ModelsDir
 if ($DryRun) {
   Write-Host "  [DRY] create $ModelsFile if missing"
-  Write-Host "  [DRY] create $ConcordConfigFile if missing"
 } elseif (Test-Path -LiteralPath $ModelsFile -PathType Leaf) {
   Write-Host "  [KEEP] $ModelsFile"
 } else {
   Copy-Item -LiteralPath (Join-Path $ConcordRoot "references\codex-model-routing.json") -Destination $ModelsFile
   Write-Host "  [OK] model routing -> $ModelsFile"
 }
-if (-not $DryRun) {
-  if (Test-Path -LiteralPath $ConcordConfigFile -PathType Leaf) {
-    Write-Host "  [KEEP] $ConcordConfigFile"
-  } else {
-    Copy-Item -LiteralPath (Join-Path $ConcordRoot "references\concord-config.json") -Destination $ConcordConfigFile
-    Write-Host "  [OK] Concord config -> $ConcordConfigFile"
-  }
-}
+Write-Manifest $OwnedFiles
 
 Write-Step "[4/4] Enable Codex multi-agent support..."
 Enable-MultiAgent

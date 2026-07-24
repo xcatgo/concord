@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "codex_model_router.py"
+RUNTIME_SCRIPT = ROOT / "runtime" / "concord_runtime" / "model_routing.py"
 
 
 def load_router():
@@ -16,7 +17,62 @@ def load_router():
     return module
 
 
+def load_runtime_model_routing():
+    spec = importlib.util.spec_from_file_location("concord_runtime.model_routing", RUNTIME_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class CodexModelRouterTests(unittest.TestCase):
+    def test_runtime_model_routing_loads_defaults_from_explicit_repo_root(self):
+        runtime = load_runtime_model_routing()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            routing = runtime.load_model_routing(
+                repo_root=ROOT,
+                user_config_path=Path(tmp) / "missing.json",
+            )
+            profile, warnings = runtime.resolve_role_profile("planner", routing)
+
+        self.assertEqual("planner", profile.role)
+        self.assertEqual("gpt-5.6-terra", profile.model)
+        self.assertEqual("medium", profile.reasoning_effort)
+        self.assertEqual([], warnings)
+
+    def test_installed_runtime_finds_defaults_in_codex_home_references(self):
+        runtime = load_runtime_model_routing()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            codex_home = Path(tmp) / ".codex"
+            references = codex_home / "references"
+            references.mkdir(parents=True)
+            (references / "codex-model-routing.json").write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "roles": {
+                            "planner": {"model": "installed-default"},
+                            "default": {"model": "installed-fallback"},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_runtime_root = runtime.RUNTIME_ROOT
+            original_default_config = runtime.DEFAULT_CONFIG
+            try:
+                runtime.RUNTIME_ROOT = codex_home / "concord"
+                runtime.DEFAULT_CONFIG = runtime.RUNTIME_ROOT / "references" / "codex-model-routing.json"
+                routing = runtime.load_model_routing(user_config_path=codex_home / "concord" / "missing.json")
+                profile, warnings = runtime.resolve_role_profile("planner", routing)
+            finally:
+                runtime.RUNTIME_ROOT = original_runtime_root
+                runtime.DEFAULT_CONFIG = original_default_config
+
+        self.assertEqual("installed-default", profile.model)
+        self.assertEqual([], warnings)
+
     def test_default_json_roles_resolve_to_expected_models(self):
         router = load_router()
 

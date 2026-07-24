@@ -7,7 +7,8 @@ Concord uses JSON role-level model routing. Role files do not bind models.
 - Default routing: `references/codex-model-routing.json`
 - User override: `~/.codex/concord/models.json`
 - Legacy fallback: `~/.codex/concord/models.toml`
-- Resolver: `scripts/codex_model_router.py`
+- Runtime resolver: `~/.codex/concord/runtime/concord_runtime_cli.py model`
+- Compatibility resolver in this repository: `scripts/codex_model_router.py`
 
 ## Shape
 
@@ -32,6 +33,7 @@ Run:
 ```powershell
 python scripts\codex_model_router.py role planner
 python scripts\codex_model_router.py spawn implementer "Implement task 1"
+python ~/.codex/concord/runtime/concord_runtime_cli.py model role planner
 ```
 
 The printed JSON is the spawn request shape the orchestrator should use.

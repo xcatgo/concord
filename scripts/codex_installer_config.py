@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import sys
+import os
+from datetime import datetime
 from pathlib import Path
 
 
@@ -24,7 +26,7 @@ def ensure_multi_agent_enabled(text: str) -> str:
             saw_features = saw_features or in_features
             output.append(line)
             continue
-        if in_features and stripped.startswith("multi_agent"):
+        if in_features and "=" in stripped and stripped.split("=", 1)[0].strip() == "multi_agent":
             output.append("multi_agent = true")
             saw_multi_agent = True
             continue
@@ -42,6 +44,26 @@ def ensure_multi_agent_enabled(text: str) -> str:
     return "\n".join(output)
 
 
+def backup_path_for(path: Path) -> Path:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    candidate = path.with_name(f"{path.name}.bak-{stamp}")
+    counter = 1
+    while candidate.exists():
+        candidate = path.with_name(f"{path.name}.bak-{stamp}-{counter}")
+        counter += 1
+    return candidate
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}")
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: codex_installer_config.py <config.toml>", file=sys.stderr)
@@ -49,7 +71,10 @@ def main(argv: list[str]) -> int:
     path = Path(argv[1])
     current = path.read_text(encoding="utf-8") if path.exists() else ""
     updated = ensure_multi_agent_enabled(current)
-    path.write_text(updated, encoding="utf-8")
+    if path.exists():
+        backup = backup_path_for(path)
+        backup.write_text(current, encoding="utf-8", newline="\n")
+    atomic_write_text(path, updated)
     return 0
 
 

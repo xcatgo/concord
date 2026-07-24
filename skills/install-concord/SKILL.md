@@ -13,7 +13,7 @@ Use this skill when the user asks to install, deploy, upgrade, or reinstall Conc
 2. Run the platform installer:
    - Windows: `powershell -ExecutionPolicy Bypass -File scripts/install.ps1`
    - macOS/Linux/Git Bash: `bash scripts/install.sh`
-3. The installer copies Concord files to `~/.codex/`, creates `~/.codex/concord/models.json` and `~/.codex/concord/config.json` if missing, and enables:
+3. The installer copies Concord files and runtime to `~/.codex/`, creates `~/.codex/concord/models.json` if missing, writes `~/.codex/concord/manifest.json`, and enables:
    ```toml
    [features]
    multi_agent = true
@@ -24,4 +24,4 @@ Use this skill when the user asks to install, deploy, upgrade, or reinstall Conc
 
 - Do not install to any other assistant home directory.
 - Do not fetch external workflow dependencies.
-- Existing user files under `~/.codex/usr` and `~/.codex/references/review-standards.md` must be preserved when possible.
+- Existing user files under `~/.codex/usr`, `~/.codex/concord/models.json`, legacy `~/.codex/concord/config.json`, and `~/.codex/references/review-standards.md` must be preserved when possible.

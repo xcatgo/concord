@@ -57,6 +57,19 @@ class CodexEntrypointSkillTests(unittest.TestCase):
         self.assertIn('"language": "cn"', text)
         self.assertIn("All generated workflow documents must follow", text)
 
+    def test_code_reviewer_contract_is_read_only(self):
+        text = (ROOT / "agents" / "code-reviewer.md").read_text(encoding="utf-8").lower()
+
+        self.assertIn("read-only", text)
+        self.assertIn("return findings", text)
+        self.assertNotIn("write the structured review", text)
+
+    def test_command_entrypoint_is_compatibility_forwarder(self):
+        text = (ROOT / "commands" / "concord.md").read_text(encoding="utf-8")
+
+        self.assertIn("skills/concord/SKILL.md", text)
+        self.assertNotIn("| `concord new", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,7 @@ If the user clearly says apply/write/update, validate and perform the change. If
 | `concord` | Continue the focused requirement or start the main workflow. |
 | `concord new "<request>"` | Create a new requirement, classify its size, and enter requirement clarification. |
 | `concord continue` | Continue the focused requirement. |
-| `concord list` | List requirements from `.concord/state.md` and `docs/concord/CONCORD.md`. |
+| `concord list` | List requirements from `.concord/state.json` and `docs/concord/CONCORD.md`. |
 | `concord focus <seq\|GUID\|name>` | Switch the focused requirement. |
 | `concord config` | Show project Concord configuration from `.concord/config.json`. |
 | `concord config language <cn\|en>` | Set generated workflow document language; `cn` is the default. |
@@ -54,6 +54,7 @@ If the user clearly says apply/write/update, validate and perform the change. If
 ## Model Apply
 
 Model routing is JSON at `~/.codex/concord/models.json`. Defaults live in `references/codex-model-routing.json`.
+The deterministic runtime is installed at `~/.codex/concord/runtime/concord_runtime_cli.py`.
 
 Valid role config fields:
 
@@ -92,8 +93,8 @@ All generated workflow documents must follow `.concord/config.json`. This includ
 
 ## Workflow
 
-1. If the project is not initialized, create `.concord/project.md`, `.concord/state.md`, `.concord/config.json`, and `docs/concord/CONCORD.md`.
-2. Read `.concord/state.md` and identify the focused requirement.
+1. If the project is not initialized, create `.concord/project.md`, `.concord/state.json`, `.concord/config.json`, and `docs/concord/CONCORD.md`.
+2. Read `.concord/state.json` and identify the focused requirement.
 3. Read `.concord/config.json`; if missing, create the default Chinese config.
 4. For a new request, classify it as S/M/L/XL and create requirement metadata under `docs/concord/<seq>_<name>_<S/M/L/XL>/` using the configured document language.
 5. Resolve role models through `~/.codex/concord/models.json`, with legacy `models.toml` fallback.
@@ -104,6 +105,30 @@ All generated workflow documents must follow `.concord/config.json`. This includ
    - `code-reviewer`
    - `summarizer`
 7. For M/L/XL work, stop at DP1/DP2/DP3/DP4 and wait for explicit user confirmation.
-8. Update `.concord/state.md` and the focused requirement metadata document named `<name>.md` after each phase.
+8. Update `.concord/state.json` through the runtime and update the focused requirement metadata document named `<name>.md` after each phase.
 
 Do not run the full lifecycle in one pass. Stop whenever user confirmation is required.
+
+## State Runtime
+
+`.concord/state.json` is the only machine-readable state source. Human-facing documents are projections and must not be parsed as state.
+
+Use the installed runtime for deterministic operations:
+
+```text
+python ~/.codex/concord/runtime/concord_runtime_cli.py state read .concord/state.json
+python ~/.codex/concord/runtime/concord_runtime_cli.py state transition .concord/state.json <GUID> <PHASE> --expected-revision <REVISION>
+python ~/.codex/concord/runtime/concord_runtime_cli.py state rollback .concord/state.json <GUID> <PHASE> --expected-revision <REVISION> --reason "<reason>"
+```
+
+If a legacy `.concord/state.md` exists and `.concord/state.json` is missing, ask the user before running explicit migration:
+
+```text
+python ~/.codex/concord/runtime/concord_runtime_cli.py state migrate .concord/state.md .concord/state.json
+```
+
+Only the main session may call runtime write operations. Agents must not edit `.concord/state.json` directly.
+
+## Review Reports
+
+`code-reviewer` is read-only and returns findings only. The main session writes those findings to `04代码审核/00代码审核报告.md` when a requirement path exists.

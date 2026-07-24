@@ -11,6 +11,7 @@ The installer copies these repository directories into `~/.codex/`:
 - `commands/`
 - `references/`
 - `usr/`
+- `runtime/` to `~/.codex/concord/runtime/`
 
 Codex loads user-facing Concord entrypoints from `skills/`. Concord now exposes only:
 
@@ -23,7 +24,12 @@ The installer removes legacy split entrypoints from older installs, creates this
 
 ```text
 ~/.codex/concord/models.json
-~/.codex/concord/config.json
+```
+
+It also writes the Concord-owned file manifest:
+
+```text
+~/.codex/concord/manifest.json
 ```
 
 and ensures this feature flag exists in `~/.codex/config.toml`:
@@ -33,7 +39,7 @@ and ensures this feature flag exists in `~/.codex/config.toml`:
 multi_agent = true
 ```
 
-If `config.toml` already exists, the installer creates a timestamped backup before editing it. If `models.json` or `config.json` already exists, the installer keeps it.
+If `config.toml` already exists, the installer creates a timestamped backup before editing it. If `models.json` already exists, the installer keeps it. A legacy `~/.codex/concord/config.json` is treated as a user file and is not deleted or used as fallback.
 
 ## PowerShell Install
 
@@ -80,9 +86,10 @@ cp -R skills "$HOME/.codex/"
 cp -R commands "$HOME/.codex/"
 cp -R references "$HOME/.codex/"
 cp -R usr "$HOME/.codex/"
+mkdir -p "$HOME/.codex/concord/runtime"
+cp -R runtime/. "$HOME/.codex/concord/runtime/"
 mkdir -p "$HOME/.codex/concord"
 test -f "$HOME/.codex/concord/models.json" || cp references/codex-model-routing.json "$HOME/.codex/concord/models.json"
-test -f "$HOME/.codex/concord/config.json" || cp references/concord-config.json "$HOME/.codex/concord/config.json"
 python scripts/codex_installer_config.py "$HOME/.codex/config.toml"
 ```
 
@@ -98,7 +105,6 @@ User override path:
 
 ```text
 ~/.codex/concord/models.json
-~/.codex/concord/config.json
 ```
 
 Edit the user override file or use `concord model apply` to map each role directly to `model` and optional `reasoning_effort`.
@@ -122,7 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun
 
 ## Upgrade
 
-Run the installer again. Concord overwrites installed plugin files with the repository version, removes legacy split entrypoints, preserves existing `~/.codex/concord/models.json` and `~/.codex/concord/config.json`, and keeps user-maintained files under `~/.codex/usr/`.
+Run the installer again. Concord overwrites installed plugin files with the repository version, removes legacy split entrypoints, removes obsolete Concord-owned files listed in the previous manifest, preserves existing `~/.codex/concord/models.json` and legacy `~/.codex/concord/config.json`, and keeps user-maintained files under `~/.codex/usr/`.
 
 ## Uninstall
 
@@ -137,6 +143,8 @@ rm -f "$HOME/.codex/agents/summarizer.md"
 rm -rf "$HOME/.codex/skills/concord"
 rm -rf "$HOME/.codex/skills/install-concord"
 rm -f "$HOME/.codex/commands/concord.md"
+rm -rf "$HOME/.codex/concord/runtime"
+rm -f "$HOME/.codex/concord/manifest.json"
 ```
 
-Keep `~/.codex/usr/`, `~/.codex/concord/models.json`, and `~/.codex/concord/config.json` unless you intentionally want to remove user-maintained configuration.
+Keep `~/.codex/usr/`, `~/.codex/concord/models.json`, and legacy `~/.codex/concord/config.json` unless you intentionally want to remove user-maintained configuration.
