@@ -149,6 +149,44 @@ class InstallerDryRunTests(unittest.TestCase):
             self.assertFalse(obsolete.exists())
             self.assertTrue(user_file.exists())
 
+    def test_powershell_upgrade_removes_legacy_agent_toml(self):
+        powershell = shutil.which("powershell") or shutil.which("pwsh")
+        if powershell is None:
+            self.skipTest("PowerShell is not available")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            codex_home = Path(tmp) / ".codex"
+            legacy_agent = codex_home / "agents" / "planner.toml"
+            legacy_agent.parent.mkdir(parents=True)
+            legacy_agent.write_text(
+                'instructions = "requires .concord/project.md"\n',
+                encoding="utf-8",
+            )
+            env = dict(os.environ)
+            env["CONCORD_CODEX_HOME"] = str(codex_home)
+
+            result = subprocess.run(
+                [
+                    powershell,
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(ROOT / "scripts" / "install.ps1"),
+                ],
+                cwd=str(ROOT),
+                env=env,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                check=False,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+            self.assertFalse(legacy_agent.exists())
+            self.assertTrue((codex_home / "agents" / "planner.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

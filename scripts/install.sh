@@ -55,6 +55,23 @@ copy_tree() {
 }
 
 remove_legacy_entrypoints() {
+  local legacy_agents=(
+    planner.toml
+    plan-reviewer.toml
+    implementer.toml
+    code-reviewer.toml
+    summarizer.toml
+  )
+  local name
+  for name in "${legacy_agents[@]}"; do
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "  [DRY] remove legacy agent ${CODEX_HOME}/agents/${name}"
+    elif [ -f "${CODEX_HOME}/agents/${name}" ]; then
+      rm -f "${CODEX_HOME}/agents/${name}"
+      echo "  [OK] removed legacy agent ${CODEX_HOME}/agents/${name}"
+    fi
+  done
+
   local legacy_skills=(
     concord-review
     concord-summary
@@ -68,7 +85,6 @@ remove_legacy_entrypoints() {
     triage
     review-standard
   )
-  local name
   for name in "${legacy_skills[@]}"; do
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "  [DRY] remove legacy skill ${CODEX_HOME}/skills/${name}"

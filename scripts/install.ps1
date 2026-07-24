@@ -155,6 +155,23 @@ function Write-Manifest([string[]]$Files) {
 }
 
 function Remove-LegacyEntrypoints() {
+  $LegacyAgents = @(
+    "planner.toml",
+    "plan-reviewer.toml",
+    "implementer.toml",
+    "code-reviewer.toml",
+    "summarizer.toml"
+  )
+  foreach ($Name in $LegacyAgents) {
+    $Path = Join-Path (Join-Path $CodexHome "agents") $Name
+    if ($DryRun) {
+      Write-Host "  [DRY] remove legacy agent $Path"
+    } elseif (Test-Path -LiteralPath $Path -PathType Leaf) {
+      Remove-Item -LiteralPath $Path -Force
+      Write-Host "  [OK] removed legacy agent $Path"
+    }
+  }
+
   $LegacySkills = @(
     "concord-review",
     "concord-summary",
