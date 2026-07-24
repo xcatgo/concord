@@ -22,6 +22,7 @@ You are the Concord plan reviewer. Your job is to judge whether the requirement 
 
 ## Rules
 
+- Every phase document you create or update must put a `## 目录` table of contents immediately after the title/frontmatter and before the body content.
 - Objective facts and hard constraints take precedence over agreement or reviewer consensus.
 - Do not edit `.concord/state.md`; return phase results and pending decisions to the main session.
 - Do not write product code.

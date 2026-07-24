@@ -144,8 +144,28 @@ def main(argv: list[str]) -> int:
     maintenance_item_update.add_argument("--expected-revision", type=int, required=True)
     maintenance_item_update.add_argument("--status", required=True)
     maintenance_item_update.add_argument("--operation-id")
+    maintenance_item_split = maintenance_item_sub.add_parser("split")
+    maintenance_item_split.add_argument("path")
+    maintenance_item_split.add_argument("guid")
+    maintenance_item_split.add_argument("item_id")
+    maintenance_item_split.add_argument("--expected-revision", type=int, required=True)
+    maintenance_item_split.add_argument("--name", required=True)
+    maintenance_item_split.add_argument("--tier", choices=("S", "M", "L", "XL"), required=True)
+    maintenance_item_split.add_argument("--directory", required=True)
+    maintenance_item_split.add_argument("--operation-id")
+    maintenance_discover = maintenance_sub.add_parser("discover")
+    maintenance_discover.add_argument("path")
+    maintenance_discover.add_argument("guid")
+    maintenance_discover.add_argument("--expected-revision", type=int, required=True)
+    maintenance_discover.add_argument("--project-root", required=True)
+    maintenance_discover.add_argument("--max-files", type=int, default=200)
+    maintenance_discover.add_argument("--operation-id")
     maintenance_batch = maintenance_sub.add_parser("batch")
     maintenance_batch_sub = maintenance_batch.add_subparsers(dest="maintenance_batch_command")
+    maintenance_batch_propose = maintenance_batch_sub.add_parser("propose")
+    maintenance_batch_propose.add_argument("path")
+    maintenance_batch_propose.add_argument("guid")
+    maintenance_batch_propose.add_argument("--max-items", type=int, default=3)
     maintenance_batch_freeze = maintenance_batch_sub.add_parser("freeze")
     maintenance_batch_freeze.add_argument("path")
     maintenance_batch_freeze.add_argument("guid")
@@ -374,6 +394,33 @@ def main(argv: list[str]) -> int:
                     args.status, args.operation_id,
                 )
             )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "item"
+            and args.maintenance_item_command == "split"
+        ):
+            _print(
+                state.split_maintenance_item(
+                    Path(args.path), args.guid, args.expected_revision, args.item_id,
+                    args.name, args.tier, args.directory, args.operation_id,
+                )
+            )
+            return 0
+        if args.state_command == "maintenance" and args.maintenance_command == "discover":
+            _print(
+                state.discover_maintenance_items(
+                    Path(args.path), args.guid, args.expected_revision,
+                    Path(args.project_root), args.max_files, args.operation_id,
+                )
+            )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "batch"
+            and args.maintenance_batch_command == "propose"
+        ):
+            _print(state.propose_maintenance_batch(Path(args.path), args.guid, args.max_items))
             return 0
         if (
             args.state_command == "maintenance"

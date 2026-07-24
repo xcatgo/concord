@@ -104,6 +104,27 @@ class CodexEntrypointSkillTests(unittest.TestCase):
         self.assertIn("维护型工作包", template)
         self.assertIn("workflow_type: standard|maintenance_package", schema)
         self.assertIn("state maintenance batch freeze", schema)
+        self.assertIn("state maintenance discover", schema)
+        self.assertIn("state maintenance item split", schema)
+
+    def test_phase_documents_require_toc_and_summary_records_commits(self):
+        for path in (
+            ROOT / "agents" / "planner.md",
+            ROOT / "agents" / "plan-reviewer.md",
+            ROOT / "agents" / "implementer.md",
+            ROOT / "agents" / "code-reviewer.md",
+            ROOT / "agents" / "summarizer.md",
+            ROOT / "references" / "requirement-doc-template.md",
+        ):
+            with self.subTest(path=path):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("## 目录", text)
+
+        summarizer = (ROOT / "agents" / "summarizer.md").read_text(encoding="utf-8")
+        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("commit hash", summarizer)
+        self.assertIn("do not list committed files", summarizer)
+        self.assertIn("summary document", skill)
 
     def test_concord_dispatcher_requires_configured_document_language(self):
         text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")

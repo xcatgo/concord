@@ -115,7 +115,10 @@ python <runtime> state requirement tier .concord/state.md <GUID> --expected-revi
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
 python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance init .concord/state.md <GUID> --expected-revision <REV> --input <boundary.json> --operation-id <OPERATION_ID>
+python <runtime> state maintenance discover .concord/state.md <GUID> --expected-revision <REV> --project-root <PROJECT_ROOT> --operation-id <OPERATION_ID>
 python <runtime> state maintenance item add .concord/state.md <GUID> --expected-revision <REV> --input <item.json> --operation-id <OPERATION_ID>
+python <runtime> state maintenance item split .concord/state.md <GUID> item-001 --expected-revision <REV> --name "<name>" --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance batch propose .concord/state.md <GUID> --max-items 3
 python <runtime> state maintenance batch freeze .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --item item-001 --reason "<reason>" --operation-id <OPERATION_ID>
 python <runtime> state maintenance batch complete .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --summary "<summary>" --operation-id <OPERATION_ID>
 python <runtime> state read .concord/state.md
@@ -197,7 +200,10 @@ Planner duties:
 Main-session runtime duties:
 
 - call `state maintenance init` after planner establishes the boundary;
+- call `state maintenance discover` for lightweight marker-based discovery when a bounded project root and include/exclude boundary are known;
 - call `state maintenance item add` for user, planner, implementer, or reviewer discoveries;
+- call `state maintenance item split` when a backlog item is high risk or outside the work-package boundary and should become an independent Concord requirement;
+- call `state maintenance batch propose` to get the deterministic next batch recommendation, then ask the user before freezing it;
 - call `state maintenance batch freeze` only after the user accepts the next batch;
 - run `state next-action`; when it returns `decision_point: BATCH_FREEZE`, ask the user to confirm or revise the batch;
 - when a frozen batch is returned with `kind: spawn`, hand the batch ID and item list to the implementer;
@@ -216,7 +222,9 @@ Reviewer duties:
 - flag batch-external modifications as findings unless the user explicitly expanded the batch;
 - return new issues as backlog candidates when they are real but non-blocking.
 
-For maintenance packages, `state next-action` is batch-aware. A focused requirement with open backlog items but no frozen batch returns `wait_user` with `decision_point: BATCH_FREEZE`. A focused requirement with a frozen batch at `READY_TO_IMPLEMENT` returns `spawn implementer` for that batch. After `state maintenance batch complete`, the requirement returns to `READY_TO_IMPLEMENT` and waits for the user to continue with another batch, add more discoveries, or summarize. The workflow must freeze the batch and must not silently expand it.
+For maintenance packages, `state next-action` is batch-aware. A focused requirement with open backlog items but no frozen batch returns `wait_user` with `decision_point: BATCH_FREEZE` and a `proposed_batch`. A focused requirement with a frozen batch at `READY_TO_IMPLEMENT` returns `spawn implementer` for that batch. After `state maintenance batch complete`, the requirement returns to `READY_TO_IMPLEMENT` and waits for the user to continue with another batch, add more discoveries, or summarize. The workflow must freeze the batch and must not silently expand it.
+
+Every generated phase document must start with a title/frontmatter followed by `## 目录` before substantive content.
 
 ## Review Orchestration
 
@@ -259,7 +267,7 @@ python <runtime> git execute <project-root> --message "<message>" --expected-fin
 python <runtime> state commit record .concord/state.md <GUID> --expected-revision <REV> --commit-hash <HASH>
 ```
 
-If the user skips, run `state commit skip ... --reason <reason>`. A changed fingerprint requires code review again. Unrelated staged files block automatic commit. Commit only the confirmed current-requirement files and preserve unrelated worktree changes. `record` and `skip` atomically enter `COMPLETED`, so `state next-action` returns the summarizer; generic transition cannot bypass this gate. Never push automatically.
+If the user skips, run `state commit skip ... --reason <reason>`. A changed fingerprint requires code review again. Unrelated staged files block automatic commit. Commit only the confirmed current-requirement files and preserve unrelated worktree changes. `state commit record` also appends the commit hash and message to the current requirement summary document, without listing committed files. `record` and `skip` atomically enter `COMPLETED`, so `state next-action` returns the summarizer; generic transition cannot bypass this gate. Never push automatically.
 
 ## Decision Points
 

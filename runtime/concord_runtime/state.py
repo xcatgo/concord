@@ -127,6 +127,16 @@ MAINTENANCE_SOURCES = {"user", "planner", "implementer", "reviewer"}
 MAINTENANCE_ITEM_STATUSES = {"open", "batched", "done", "deferred", "split"}
 MAINTENANCE_BATCH_STATUSES = {"planned", "implementing", "reviewing", "done"}
 DECISION_POINTS = {"DP1", "DP2", "DP3", "DP4", "BATCH_FREEZE", "MAINTENANCE_COMPLETE_OR_CONTINUE"}
+DISCOVERY_MARKERS = ("TODO", "FIXME", "BUG", "HACK")
+DISCOVERY_TEXT_SUFFIXES = {
+    ".c", ".cc", ".cpp", ".cs", ".css", ".go", ".h", ".hpp", ".html", ".java",
+    ".js", ".jsx", ".json", ".kt", ".md", ".mjs", ".py", ".rs", ".sh", ".ts",
+    ".tsx", ".txt", ".vue", ".xml", ".yaml", ".yml",
+}
+DISCOVERY_SKIP_DIRS = {
+    ".git", ".concord", ".pytest_cache", "__pycache__", "build", "dist",
+    "node_modules", "target", "vendor",
+}
 TIER_ORDER = {"S": 0, "M": 1, "L": 2, "XL": 3}
 HARD_RISK_TERMS = {
     "安全",
@@ -192,15 +202,29 @@ def _seq_from_directory(directory: str) -> str:
     return match.group(1) if match else "0001"
 
 
+def _normalize_requirement_directory(directory: str) -> str:
+    normalized = str(directory).replace("\\", "/").strip()
+    if (
+        not normalized
+        or normalized.startswith("/")
+        or re.match(r"^[A-Za-z]:", normalized)
+        or any(part == ".." for part in normalized.split("/"))
+        or not normalized.startswith("docs/concord/")
+    ):
+        raise ValueError("requirement directory must be a relative docs/concord path")
+    return normalized
+
+
 def new_requirement(name: str, tier: str, directory: str, guid: str | None = None) -> dict[str, Any]:
     now = _now()
+    normalized_directory = _normalize_requirement_directory(directory)
     return {
         "guid": guid or str(uuid.uuid4()),
-        "seq": _seq_from_directory(directory),
+        "seq": _seq_from_directory(normalized_directory),
         "name": name,
         "tier": tier,
         "phase": "REQUIREMENT_CLARIFICATION",
-        "directory": directory.replace("\\", "/"),
+        "directory": normalized_directory,
         "workflow_type": "standard",
         "maintenance": None,
         "assurance": None,
@@ -255,8 +279,7 @@ def validate_state(state: dict[str, Any]) -> None:
             raise ValueError(f"invalid tier {tier!r}")
         elif phase not in PHASES or phase not in _effective_tier_path(item):
             raise ValueError(f"phase {phase!r} is not valid for tier {tier!r}")
-        if not item.get("directory"):
-            raise ValueError("requirement directory is required")
+        item["directory"] = _normalize_requirement_directory(item.get("directory", ""))
         item.setdefault("workflow_type", "standard")
         workflow_type = item.get("workflow_type")
         if workflow_type not in WORKFLOW_TYPES:
@@ -758,7 +781,8 @@ def _validate_maintenance_item(item: Any) -> None:
         "id", "type", "severity", "risk", "source", "summary",
         "affected_files", "requires_test", "suggested_action", "status",
     }
-    if not isinstance(item, dict) or set(item) != required:
+    optional = {"linked_requirement", "discovery_key"}
+    if not isinstance(item, dict) or not required.issubset(item) or set(item) - required - optional:
         raise ValueError("maintenance backlog item has invalid fields")
     if not re.fullmatch(r"item-\d{3,}", str(item["id"])):
         raise ValueError("maintenance backlog item id must look like item-001")
@@ -777,6 +801,17 @@ def _validate_maintenance_item(item: Any) -> None:
         raise ValueError("maintenance backlog suggested_action is required")
     if item["status"] not in MAINTENANCE_ITEM_STATUSES:
         raise ValueError("maintenance backlog item status is invalid")
+    linked = item.get("linked_requirement")
+    if linked is not None:
+        try:
+            parsed_guid = uuid.UUID(str(linked))
+        except ValueError as exc:
+            raise ValueError("maintenance linked_requirement must be a UUID v4 or null") from exc
+        if parsed_guid.version != 4 or str(parsed_guid) != linked:
+            raise ValueError("maintenance linked_requirement must be a canonical UUID v4 or null")
+    discovery_key = item.get("discovery_key")
+    if discovery_key is not None and (not isinstance(discovery_key, str) or not discovery_key.strip()):
+        raise ValueError("maintenance discovery_key must be a non-empty string or null")
 
 
 def _validate_maintenance_batch(batch: Any, item_ids: set[str]) -> None:
@@ -857,6 +892,117 @@ def _require_maintenance(item: dict[str, Any]) -> dict[str, Any]:
     return item["maintenance"]
 
 
+def _next_maintenance_item_id(backlog: list[dict[str, Any]]) -> str:
+    numbers = []
+    for item in backlog:
+        match = re.fullmatch(r"item-(\d+)", str(item.get("id", "")))
+        if match:
+            numbers.append(int(match.group(1)))
+    return f"item-{(max(numbers) if numbers else 0) + 1:03d}"
+
+
+def _next_maintenance_batch_id(batches: list[dict[str, Any]]) -> str:
+    numbers = []
+    for batch in batches:
+        match = re.fullmatch(r"B(\d+)", str(batch.get("id", "")))
+        if match:
+            numbers.append(int(match.group(1)))
+    return f"B{(max(numbers) if numbers else 0) + 1}"
+
+
+def _path_matches_any(path: str, patterns: list[str]) -> bool:
+    if not patterns:
+        return False
+    normalized = path.replace("\\", "/")
+    for pattern in patterns:
+        clean = pattern.replace("\\", "/").strip()
+        if not clean:
+            continue
+        if normalized == clean or normalized.startswith(clean.rstrip("/") + "/"):
+            return True
+        if fnmatchcase(normalized, clean):
+            return True
+    return False
+
+
+def _discovery_paths(project_root: Path, include: list[str], exclude: list[str], max_files: int) -> list[Path]:
+    candidates: list[Path] = []
+    for path in sorted(project_root.rglob("*")):
+        if len(candidates) >= max_files:
+            break
+        if not path.is_file():
+            continue
+        if any(part in DISCOVERY_SKIP_DIRS for part in path.relative_to(project_root).parts):
+            continue
+        if path.suffix.lower() not in DISCOVERY_TEXT_SUFFIXES:
+            continue
+        rel = path.relative_to(project_root).as_posix()
+        if include and not _path_matches_any(rel, include):
+            continue
+        if exclude and _path_matches_any(rel, exclude):
+            continue
+        candidates.append(path)
+    return candidates
+
+
+def _discovered_item_from_line(item_id: str, relpath: str, line_number: int, line: str) -> dict[str, Any]:
+    marker = next((value for value in DISCOVERY_MARKERS if value in line.upper()), "TODO")
+    marker_text = line.strip()
+    item_type = "bug" if marker in {"FIXME", "BUG"} else "cleanup"
+    severity = "medium" if item_type == "bug" else "low"
+    discovery_key = f"{marker}:{relpath}:{' '.join(marker_text.lower().split())}"
+    return {
+        "id": item_id,
+        "type": item_type,
+        "severity": severity,
+        "risk": "low",
+        "source": "planner",
+        "summary": f"{marker} in {relpath}:{line_number}: {marker_text}",
+        "affected_files": [relpath],
+        "requires_test": item_type == "bug",
+        "suggested_action": marker_text,
+        "status": "open",
+        "discovery_key": discovery_key,
+    }
+
+
+def propose_maintenance_batch(
+    state_or_path: dict[str, Any] | str | os.PathLike[str],
+    guid: str,
+    max_items: int = 3,
+) -> dict[str, Any]:
+    if max_items < 1:
+        raise ValueError("max_items must be positive")
+    state = load_state(state_or_path) if not isinstance(state_or_path, dict) else state_or_path
+    validate_state(state)
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    if _active_maintenance_batch(requirement):
+        raise ValueError("another frozen batch is already active")
+    open_items = [item for item in maintenance["backlog"] if item["status"] == "open"]
+    eligible = [item for item in open_items if item["risk"] != "high"]
+    selected = sorted(
+        eligible,
+        key=lambda item: (
+            item["affected_files"][0].rsplit("/", 1)[0] if item["affected_files"] else "",
+            {"high": 0, "medium": 1, "low": 2}[item["severity"]],
+            item["id"],
+        ),
+    )[:max_items]
+    excluded = [item["id"] for item in open_items if item not in selected]
+    batch_id = _next_maintenance_batch_id(maintenance["batches"])
+    return {
+        "batch_id": batch_id,
+        "items": [item["id"] for item in selected],
+        "excluded_items": excluded,
+        "reason": (
+            f"{batch_id} groups {len(selected)} open low/medium-risk maintenance item(s)."
+            if selected else
+            "No low/medium-risk open maintenance items; discuss high-risk items or summarize."
+        ),
+    }
+
+
 def init_maintenance(
     path: str | os.PathLike[str],
     guid: str,
@@ -922,6 +1068,61 @@ def add_maintenance_item(
     return write_state(path, state, expected_revision)
 
 
+def discover_maintenance_items(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    project_root: str | os.PathLike[str],
+    max_files: int = 200,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if max_files < 1:
+        raise ValueError("max_files must be positive")
+    root = Path(project_root).resolve()
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    boundary = maintenance["boundary"]
+    existing_keys = {
+        item.get("discovery_key") or f"manual:{','.join(item['affected_files'])}:{item['summary']}"
+        for item in maintenance["backlog"]
+    }
+    added = 0
+    for candidate in _discovery_paths(root, boundary["include"], boundary["exclude"], max_files):
+        rel = candidate.relative_to(root).as_posix()
+        try:
+            lines = candidate.read_text(encoding="utf-8").splitlines()
+        except UnicodeDecodeError:
+            continue
+        for line_number, line in enumerate(lines, start=1):
+            if not any(marker in line.upper() for marker in DISCOVERY_MARKERS):
+                continue
+            item_id = _next_maintenance_item_id(maintenance["backlog"])
+            discovered = _discovered_item_from_line(item_id, rel, line_number, line)
+            key = discovered["discovery_key"]
+            if key in existing_keys:
+                continue
+            maintenance["backlog"].append(discovered)
+            existing_keys.add(key)
+            added += 1
+    requirement["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": requirement["phase"],
+            "action": "maintenance-discovered",
+            "summary": f"Discovered {added} maintenance backlog item(s)",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
 def update_maintenance_item(
     path: str | os.PathLike[str],
     guid: str,
@@ -943,6 +1144,50 @@ def update_maintenance_item(
         raise ValueError(f"maintenance backlog item {item_id!r} does not exist")
     backlog_item["status"] = status
     requirement["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def split_maintenance_item(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    item_id: str,
+    name: str,
+    tier: str,
+    directory: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if tier not in TIER_PATHS:
+        raise ValueError(f"invalid tier {tier!r}")
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    backlog_item = next((entry for entry in maintenance["backlog"] if entry["id"] == item_id), None)
+    if backlog_item is None:
+        raise ValueError(f"maintenance backlog item {item_id!r} does not exist")
+    if backlog_item["status"] in {"batched", "done"}:
+        raise ValueError("active or completed maintenance items cannot be split")
+    split_requirement = new_requirement(name, tier, directory)
+    backlog_item["status"] = "split"
+    backlog_item["linked_requirement"] = split_requirement["guid"]
+    state["requirements"].append(split_requirement)
+    state["focus_requirement"] = split_requirement["guid"]
+    requirement["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": requirement["phase"],
+            "action": "maintenance-item-split",
+            "summary": f"{item_id} -> {split_requirement['seq']} {split_requirement['name']}",
+            "artifacts": [split_requirement["directory"]],
+            "details": {"linked_requirement": split_requirement["guid"]},
+        }
+    )
     return write_state(path, state, expected_revision)
 
 
@@ -1055,6 +1300,59 @@ def list_maintenance_backlog(state_or_path: dict[str, Any] | str | os.PathLike[s
     return maintenance["backlog"]
 
 
+def _project_root_for_state(path: str | os.PathLike[str]) -> Path:
+    state_path = Path(path)
+    if state_path.parent.name == ".concord":
+        return state_path.parent.parent
+    return state_path.parent
+
+
+def _summary_slug(title: str) -> str:
+    return title.strip().lower().replace(" ", "-")
+
+
+def _toc_for_headings(headings: list[str]) -> str:
+    lines = ["## 目录", ""]
+    lines.extend(f"- [{heading}](#{_summary_slug(heading)})" for heading in headings)
+    return "\n".join(lines) + "\n\n"
+
+
+def _append_commit_to_summary(
+    state_path: str | os.PathLike[str],
+    item: dict[str, Any],
+    commit_hash: str,
+    message: str,
+) -> None:
+    project_root = _project_root_for_state(state_path).resolve()
+    summary_path = (project_root / item["directory"] / "05总结" / "00需求总结.md").resolve()
+    try:
+        summary_path.relative_to(project_root)
+    except ValueError as exc:
+        raise ValueError("summary path must stay inside the project root") from exc
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    row = f"| {_now()} | `{commit_hash}` | {message} |\n"
+    if not summary_path.exists():
+        content = (
+            "# 需求总结\n\n"
+            f"{_toc_for_headings(['Git 记录'])}"
+            "## Git 记录\n\n"
+            "| 时间 | Commit | 说明 |\n"
+            "|---|---|---|\n"
+            f"{row}"
+        )
+        summary_path.write_text(content, encoding="utf-8", newline="\n")
+        return
+    content = summary_path.read_text(encoding="utf-8")
+    if "## 目录" not in content:
+        content = content.replace("\n\n", "\n\n" + _toc_for_headings(["Git 记录"]), 1)
+    if "## Git 记录" not in content:
+        content = content.rstrip() + "\n\n## Git 记录\n\n| 时间 | Commit | 说明 |\n|---|---|---|\n"
+    if "| 时间 | Commit | 说明 |" not in content:
+        content = content.rstrip() + "\n\n| 时间 | Commit | 说明 |\n|---|---|---|\n"
+    content = content.rstrip() + "\n" + row
+    summary_path.write_text(content, encoding="utf-8", newline="\n")
+
+
 def add_requirement(
     path: str | os.PathLike[str],
     name: str,
@@ -1113,7 +1411,7 @@ def set_requirement_tier(
         raise ValueError("requirement tier can only be set during clarification")
     previous = item["tier"]
     item["tier"] = tier
-    item["directory"] = directory.replace("\\", "/")
+    item["directory"] = _normalize_requirement_directory(directory)
     item["last_updated"] = _now()
     state["events"].append(
         {
@@ -1166,6 +1464,8 @@ def set_pending(
 ) -> dict[str, Any]:
     state = load_state(path)
     _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
     item = _find_requirement(state, guid)
     item["pending"] = pending
     item["last_updated"] = _now()
@@ -1441,34 +1741,41 @@ def record_git_commit(
 ) -> dict[str, Any]:
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit_hash):
         raise ValueError("commit hash must be a full SHA-1 or SHA-256")
-    state = load_state(path)
-    _require_operation_access(state, guid, operation_id)
-    item = _find_requirement(state, guid)
-    pending = item.get("pending")
-    if not isinstance(pending, dict) or pending.get("type") != "git_commit":
-        raise ValueError("no git_commit proposal is pending")
-    if item["phase"] != "CODE_REVIEW":
-        raise ValueError("git commit can only be recorded during code review")
-    state["events"].append(
-        {
-            "at": _now(),
-            "requirement_guid": guid,
-            "actor": "main-session",
-            "phase": item["phase"],
-            "action": "git-commit-recorded",
-            "summary": pending["message"],
-            "artifacts": [file["path"] for file in pending["files"]],
-            "details": {
-                "commit_hash": commit_hash,
-                "language": pending["language"],
-                "files": pending["files"],
-            },
-        }
-    )
-    item["pending"] = None
-    item["phase"] = "COMPLETED"
-    item["last_updated"] = _now()
-    return write_state(path, state, expected_revision)
+    target = Path(path)
+    with _state_write_lock(target):
+        state = load_state(target)
+        _require_operation_access(state, guid, operation_id)
+        if state["revision"] != expected_revision:
+            raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+        item = _find_requirement(state, guid)
+        pending = item.get("pending")
+        if not isinstance(pending, dict) or pending.get("type") != "git_commit":
+            raise ValueError("no git_commit proposal is pending")
+        if item["phase"] != "CODE_REVIEW":
+            raise ValueError("git commit can only be recorded during code review")
+        message = pending["message"]
+        state["events"].append(
+            {
+                "at": _now(),
+                "requirement_guid": guid,
+                "actor": "main-session",
+                "phase": item["phase"],
+                "action": "git-commit-recorded",
+                "summary": message,
+                "artifacts": [file["path"] for file in pending["files"]],
+                "details": {
+                    "commit_hash": commit_hash,
+                    "language": pending["language"],
+                    "files": pending["files"],
+                },
+            }
+        )
+        item["pending"] = None
+        item["phase"] = "COMPLETED"
+        item["last_updated"] = _now()
+        written = _write_state_locked(target, state, expected_revision)
+        _append_commit_to_summary(target, item, commit_hash, message)
+        return written
 
 
 def skip_git_commit(
@@ -1668,6 +1975,7 @@ def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[
                     "assurance_policy": assurance_policy,
                 }
             if open_items:
+                proposed_batch = propose_maintenance_batch(state, item["guid"])
                 return {
                     "kind": "wait_user",
                     "decision_point": "BATCH_FREEZE",
@@ -1675,6 +1983,7 @@ def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[
                     "requirement_guid": item["guid"],
                     "workflow_type": "maintenance_package",
                     "open_items": open_items,
+                    "proposed_batch": proposed_batch,
                     "assurance": assurance,
                     "assurance_policy": assurance_policy,
                 }

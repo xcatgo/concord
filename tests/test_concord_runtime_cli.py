@@ -180,6 +180,59 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         self.assertEqual("batched", maintenance["backlog"][0]["status"])
         self.assertEqual("B1", maintenance["batches"][0]["id"])
 
+    def test_maintenance_discover_propose_and_split_commands(self):
+        project_root = Path(self.tmp.name)
+        source_dir = project_root / "src" / "orders"
+        source_dir.mkdir(parents=True)
+        (source_dir / "service.py").write_text("# TODO: simplify order branch\n", encoding="utf-8")
+        self.run_cli("state", "init", self.state_path)
+        registered = json.loads(
+            self.run_cli(
+                "state", "requirement", "add", self.state_path,
+                "--expected-revision", "1", "--name", "Order cleanup",
+                "--tier", "M",
+                "--directory", "docs/concord/0001_Order_cleanup_M",
+            ).stdout
+        )
+        item = registered["requirements"][0]
+        boundary_path = project_root / "boundary.json"
+        boundary_path.write_text(
+            json.dumps({"include": ["src/orders"], "exclude": [], "stop_condition": "用户停止"}),
+            encoding="utf-8",
+        )
+        initialized = json.loads(
+            self.run_cli(
+                "state", "maintenance", "init", self.state_path, item["guid"],
+                "--expected-revision", "2", "--input", boundary_path,
+            ).stdout
+        )
+
+        discovered = json.loads(
+            self.run_cli(
+                "state", "maintenance", "discover", self.state_path, item["guid"],
+                "--expected-revision", str(initialized["revision"]),
+                "--project-root", project_root,
+            ).stdout
+        )
+        proposal = json.loads(
+            self.run_cli(
+                "state", "maintenance", "batch", "propose", self.state_path, item["guid"],
+                "--max-items", "2",
+            ).stdout
+        )
+        split = json.loads(
+            self.run_cli(
+                "state", "maintenance", "item", "split", self.state_path, item["guid"], "item-001",
+                "--expected-revision", str(discovered["revision"]),
+                "--name", "Order cleanup follow-up", "--tier", "S",
+                "--directory", "docs/concord/0002_Order_cleanup_follow_up_S",
+            ).stdout
+        )
+
+        self.assertEqual("item-001", discovered["requirements"][0]["maintenance"]["backlog"][0]["id"])
+        self.assertEqual(["item-001"], proposal["items"])
+        self.assertEqual("split", split["requirements"][0]["maintenance"]["backlog"][0]["status"])
+
     def test_pending_event_and_lock_commands_round_trip(self):
         self.run_cli("state", "init", self.state_path)
         from runtime.concord_runtime import state

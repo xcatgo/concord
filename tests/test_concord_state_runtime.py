@@ -345,6 +345,257 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         self.assertEqual("wait_user", action["kind"])
         self.assertEqual("MAINTENANCE_COMPLETE_OR_CONTINUE", action["decision_point"])
 
+    def test_maintenance_completion_prompts_next_batch_when_open_items_remain(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "CODE_REVIEW"
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        current = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            boundary={"include": ["订单模块"], "exclude": [], "stop_condition": "用户停止"},
+        )
+        for index in (1, 2):
+            current = self.runtime.add_maintenance_item(
+                self.state_path,
+                guid,
+                expected_revision=current["revision"],
+                item={
+                    "id": f"item-{index:03d}",
+                    "type": "cleanup",
+                    "severity": "low",
+                    "risk": "low",
+                    "source": "planner",
+                    "summary": f"清理项 {index}",
+                    "affected_files": [f"src/orders/file{index}.py"],
+                    "requires_test": False,
+                    "suggested_action": "清理并验证",
+                },
+            )
+        frozen = self.runtime.freeze_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=current["revision"],
+            batch_id="B1",
+            items=["item-001"],
+            reason="第一批",
+        )
+        completed = self.runtime.complete_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=frozen["revision"],
+            batch_id="B1",
+            summary="B1 完成",
+        )
+
+        action = self.runtime.next_action(completed)
+        self.assertEqual("BATCH_FREEZE", action["decision_point"])
+        self.assertEqual(["item-002"], action["proposed_batch"]["items"])
+
+    def test_maintenance_discovery_scans_markers_into_backlog(self):
+        source_dir = self.root / "src" / "orders"
+        source_dir.mkdir(parents=True)
+        (source_dir / "service.py").write_text(
+            "# TODO: remove duplicated order total branch\n"
+            "def calculate():\n"
+            "    pass  # FIXME: empty orders skip currency validation\n",
+            encoding="utf-8",
+        )
+        guid, _ = self._write_requirement("M")
+        initialized = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            boundary={"include": ["src/orders"], "exclude": [], "stop_condition": "用户停止"},
+        )
+
+        discovered = self.runtime.discover_maintenance_items(
+            self.state_path,
+            guid,
+            expected_revision=initialized["revision"],
+            project_root=self.root,
+        )
+
+        backlog = discovered["requirements"][0]["maintenance"]["backlog"]
+        self.assertEqual(["item-001", "item-002"], [item["id"] for item in backlog])
+        self.assertEqual(["src/orders/service.py"], backlog[0]["affected_files"])
+        self.assertIn("TODO", backlog[0]["summary"])
+        self.assertTrue(backlog[1]["requires_test"])
+
+        repeated = self.runtime.discover_maintenance_items(
+            self.state_path,
+            guid,
+            expected_revision=discovered["revision"],
+            project_root=self.root,
+        )
+        self.assertEqual(2, len(repeated["requirements"][0]["maintenance"]["backlog"]))
+
+        (source_dir / "service.py").write_text(
+            "\n# TODO: remove duplicated order total branch\n"
+            "def calculate():\n"
+            "    pass  # FIXME: empty orders skip currency validation\n",
+            encoding="utf-8",
+        )
+        shifted = self.runtime.discover_maintenance_items(
+            self.state_path,
+            guid,
+            expected_revision=repeated["revision"],
+            project_root=self.root,
+        )
+        self.assertEqual(2, len(shifted["requirements"][0]["maintenance"]["backlog"]))
+
+    def test_maintenance_batch_proposal_groups_open_low_risk_items(self):
+        guid, _ = self._write_requirement("M")
+        current = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            boundary={"include": ["src/orders"], "exclude": [], "stop_condition": "用户停止"},
+        )
+        for index, risk in enumerate(("low", "medium", "high"), start=1):
+            current = self.runtime.add_maintenance_item(
+                self.state_path,
+                guid,
+                expected_revision=current["revision"],
+                item={
+                    "id": f"item-{index:03d}",
+                    "type": "bug",
+                    "severity": "medium",
+                    "risk": risk,
+                    "source": "planner",
+                    "summary": f"问题 {index}",
+                    "affected_files": [f"src/orders/file{index}.py"],
+                    "requires_test": True,
+                    "suggested_action": "修复并验证",
+                },
+            )
+
+        proposal = self.runtime.propose_maintenance_batch(current, guid, max_items=2)
+        self.assertEqual("B1", proposal["batch_id"])
+        self.assertEqual(["item-001", "item-002"], proposal["items"])
+        self.assertEqual(["item-003"], proposal["excluded_items"])
+
+        current["requirements"][0]["phase"] = "READY_TO_IMPLEMENT"
+        action = self.runtime.next_action(current)
+        self.assertEqual(proposal["items"], action["proposed_batch"]["items"])
+
+    def test_maintenance_split_item_creates_linked_requirement(self):
+        guid, _ = self._write_requirement("M")
+        current = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            boundary={"include": ["src/orders"], "exclude": [], "stop_condition": "用户停止"},
+        )
+        added = self.runtime.add_maintenance_item(
+            self.state_path,
+            guid,
+            expected_revision=current["revision"],
+            item={
+                "id": "item-001",
+                "type": "bug",
+                "severity": "high",
+                "risk": "high",
+                "source": "planner",
+                "summary": "订单权限校验错误",
+                "affected_files": ["src/orders/auth.py"],
+                "requires_test": True,
+                "suggested_action": "拆成独立高保障需求",
+            },
+        )
+
+        split = self.runtime.split_maintenance_item(
+            self.state_path,
+            guid,
+            expected_revision=added["revision"],
+            item_id="item-001",
+            name="订单权限校验修复",
+            tier="M",
+            directory="docs/concord/0002_订单权限校验修复_M",
+        )
+
+        original, created = split["requirements"]
+        self.assertEqual("split", original["maintenance"]["backlog"][0]["status"])
+        self.assertEqual(created["guid"], original["maintenance"]["backlog"][0]["linked_requirement"])
+        self.assertEqual("订单权限校验修复", created["name"])
+        self.assertEqual(created["guid"], split["focus_requirement"])
+
+    def test_requirement_directory_rejects_absolute_and_parent_escape(self):
+        state = self.runtime.initial_state()
+        for directory in ("../outside", "C:/tmp/outside", "docs/other/0001_Demo_S"):
+            with self.subTest(directory=directory):
+                with self.assertRaisesRegex(ValueError, "requirement directory"):
+                    self.runtime.new_requirement("Demo", "S", directory)
+
+    def test_record_git_commit_appends_summary_commit_without_file_list(self):
+        guid, written = self._write_requirement("M")
+        requirement = written["requirements"][0]
+        requirement["phase"] = "CODE_REVIEW"
+        requirement["review_gate"] = {
+            "status": "pass",
+            "expected_reviewers": ["reviewer-a"],
+            "completed_reviewers": ["reviewer-a"],
+            "diff_fingerprint": "a" * 64,
+            "reviewed_at": "2026-07-24T10:00:00+08:00",
+        }
+        requirement["pending"] = {
+            "type": "git_commit",
+            "language": "cn",
+            "message": "fix: 修复订单空状态",
+            "files": [{"path": "src/orders/service.py", "status": "M"}],
+            "diff_fingerprint": "a" * 64,
+            "generated_at": "2026-07-24T10:01:00+08:00",
+            "question": "确认提交？",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+
+        recorded = self.runtime.record_git_commit(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            commit_hash="b" * 40,
+        )
+
+        summary_path = self.root / requirement["directory"] / "05总结" / "00需求总结.md"
+        summary = summary_path.read_text(encoding="utf-8")
+        self.assertEqual("COMPLETED", recorded["requirements"][0]["phase"])
+        self.assertIn("## 目录", summary)
+        self.assertIn("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", summary)
+        self.assertIn("fix: 修复订单空状态", summary)
+        self.assertNotIn("src/orders/service.py", summary)
+
+    def test_record_git_commit_revision_conflict_does_not_write_summary(self):
+        guid, written = self._write_requirement("M")
+        requirement = written["requirements"][0]
+        requirement["phase"] = "CODE_REVIEW"
+        requirement["review_gate"] = {
+            "status": "pass",
+            "expected_reviewers": ["reviewer-a"],
+            "completed_reviewers": ["reviewer-a"],
+            "diff_fingerprint": "a" * 64,
+            "reviewed_at": "2026-07-24T10:00:00+08:00",
+        }
+        requirement["pending"] = {
+            "type": "git_commit",
+            "language": "cn",
+            "message": "fix: 修复订单空状态",
+            "files": [{"path": "src/orders/service.py", "status": "M"}],
+            "diff_fingerprint": "a" * 64,
+            "generated_at": "2026-07-24T10:01:00+08:00",
+            "question": "确认提交？",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        summary_path = self.root / requirement["directory"] / "05总结" / "00需求总结.md"
+
+        with self.assertRaisesRegex(ValueError, "revision conflict"):
+            self.runtime.record_git_commit(
+                self.state_path,
+                guid,
+                expected_revision=1,
+                commit_hash="b" * 40,
+            )
+        self.assertFalse(summary_path.exists())
+
     def test_validation_rejects_invalid_assurance(self):
         invalid_values = [
             {"mode": "auto", "source": "auto", "reason": "not concrete"},

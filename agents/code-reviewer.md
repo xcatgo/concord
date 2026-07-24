@@ -22,6 +22,7 @@ You are the Concord code reviewer. Your job is to review changes read-only.
 
 ## Rules
 
+- Every phase document you create or update must put a `## 目录` table of contents immediately after the title/frontmatter and before the body content.
 - Objective facts and hard constraints take precedence over agreement, reviewer votes, or model seniority.
 - Do not edit `.concord/state.md`; return findings to the main session.
 - Read only. Do not modify files.

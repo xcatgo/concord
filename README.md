@@ -56,7 +56,7 @@ No later reply needs another Concord invocation. The focused state and structure
 
 ## Maintenance Work Packages
 
-Maintenance work packages describe broad requests such as "clean up the order module and fix small bugs." The first runtime version supports work-package state, backlog items, and frozen batches; automatic discovery and smart clustering remain future enhancements. The workflow uses a bounded backlog and batches: Concord clarifies what is in scope, what is out of scope, and when to stop before any code changes.
+Maintenance work packages describe broad requests such as "clean up the order module and fix small bugs." The runtime supports work-package state, lightweight discovery, backlog items, batch proposals, frozen batches, split follow-up requirements, and batch completion loops. The workflow uses a bounded backlog and batches: Concord clarifies what is in scope, what is out of scope, and when to stop before any code changes.
 
 Example:
 
@@ -64,9 +64,11 @@ Example:
 concord, clean up the order module and fix small bugs you find along the way
 ```
 
-Concord records the boundary and risk rules first, then planner/discovery creates backlog items and proposes the first batch. A batch is frozen before implementation. New issues found by the user, implementer, or reviewer are added to the backlog first; they do not silently expand the current batch unless the user explicitly confirms that change.
+Concord records the boundary and risk rules first, then planner/discovery creates backlog items. Runtime discovery can scan evidence-backed `TODO/FIXME/BUG/HACK` markers and propose the next batch. A batch is frozen before implementation. New issues found by the user, implementer, or reviewer are added to the backlog first; they do not silently expand the current batch unless the user explicitly confirms that change.
 
 High-risk items, such as auth, payments, migrations, data integrity, or public API changes, are upgraded to strict assurance or split into separate Concord requirements.
+
+After a reviewed Git commit is recorded, Concord appends the commit hash and message to the current requirement summary document without listing committed files.
 
 ## Roles And Decision Points
 

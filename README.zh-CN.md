@@ -56,7 +56,7 @@ L/XL 的 DP4 批次检查点回复：
 
 ## 维护型工作包
 
-维护型工作包用于描述“整理代码、顺便修一些小 bug”这类滚动需求。第一版 runtime 已支持工作包状态、backlog 和 batch 冻结；完整自动 discovery 和智能聚类仍是后续增强。目标流程是先限定边界并建立 backlog，再按 batch 分批实施；每个 batch 在修改代码前冻结范围，新发现的问题先进入 backlog，不会被 implementer 静默塞进当前批次。
+维护型工作包用于描述“整理代码、顺便修一些小 bug”这类滚动需求。runtime 支持工作包状态、轻量 discovery、backlog、batch 推荐、batch 冻结、拆分独立需求和 batch 完成循环。流程是先限定边界并建立 backlog，再按 batch 分批实施；每个 batch 在修改代码前冻结范围，新发现的问题先进入 backlog，不会被 implementer 静默塞进当前批次。
 
 示例：
 
@@ -64,7 +64,7 @@ L/XL 的 DP4 批次检查点回复：
 concord，整理订单模块代码，顺便修一些小 bug
 ```
 
-Concord 应先说明本工作包做什么、不做什么、何时停止，以及哪些问题必须升级为高保障或拆成独立需求。用户确认后，planner/discovery 生成 backlog，并建议第一批：
+Concord 应先说明本工作包做什么、不做什么、何时停止，以及哪些问题必须升级为高保障或拆成独立需求。用户确认后，planner/discovery 生成 backlog，runtime 可扫描 `TODO/FIXME/BUG/HACK` 等可证据化标记，并建议第一批：
 
 ```text
 B1：
@@ -74,6 +74,8 @@ B1：
 ```
 
 用户可以回复“开始这一批”。如果中途又发现新问题，例如“订单详情页金额格式不对”，Concord 应把它记录为新的 backlog item，默认放到下一批或单独讨论；只有用户明确确认，当前 batch 才会扩大。
+
+如果 backlog item 风险过高或超出工作包边界，Concord 可以把它拆成独立需求并建立关联。代码审核通过后，Git commit 会记录到当前需求的总结文档中；总结只记录 commit，不展开文件列表。
 
 ## 角色与决策点
 
