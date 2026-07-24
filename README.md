@@ -54,6 +54,20 @@ The first batch looks good. Continue with the next three tasks.
 
 No later reply needs another Concord invocation. The focused state and structured pending decision determine how plain natural language continues the workflow.
 
+## Maintenance Work Packages
+
+Maintenance work packages describe broad requests such as "clean up the order module and fix small bugs." The first runtime version supports work-package state, backlog items, and frozen batches; automatic discovery and smart clustering remain future enhancements. The workflow uses a bounded backlog and batches: Concord clarifies what is in scope, what is out of scope, and when to stop before any code changes.
+
+Example:
+
+```text
+concord, clean up the order module and fix small bugs you find along the way
+```
+
+Concord records the boundary and risk rules first, then planner/discovery creates backlog items and proposes the first batch. A batch is frozen before implementation. New issues found by the user, implementer, or reviewer are added to the backlog first; they do not silently expand the current batch unless the user explicitly confirms that change.
+
+High-risk items, such as auth, payments, migrations, data integrity, or public API changes, are upgraded to strict assurance or split into separate Concord requirements.
+
 ## Roles And Decision Points
 
 | Role | Responsibility |

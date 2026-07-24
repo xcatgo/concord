@@ -113,6 +113,73 @@ class ConcordRuntimeCliTests(unittest.TestCase):
         )
         self.assertEqual("light", updated["requirements"][0]["assurance"]["mode"])
 
+    def test_maintenance_commands_manage_backlog_and_batches(self):
+        self.run_cli("state", "init", self.state_path)
+        registered = json.loads(
+            self.run_cli(
+                "state", "requirement", "add", self.state_path,
+                "--expected-revision", "1", "--name", "Order cleanup",
+                "--tier", "M",
+                "--directory", "docs/concord/0001_Order_cleanup_M",
+            ).stdout
+        )
+        item = registered["requirements"][0]
+        boundary_path = Path(self.tmp.name) / "boundary.json"
+        boundary_path.write_text(
+            json.dumps(
+                {
+                    "include": ["订单模块低风险清理"],
+                    "exclude": ["支付流程"],
+                    "stop_condition": "backlog 清空或用户停止",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        backlog_path = Path(self.tmp.name) / "item.json"
+        backlog_path.write_text(
+            json.dumps(
+                {
+                    "id": "item-001",
+                    "type": "cleanup",
+                    "severity": "low",
+                    "risk": "low",
+                    "source": "planner",
+                    "summary": "删除未使用 helper",
+                    "affected_files": ["src/orders/helper.ts"],
+                    "requires_test": False,
+                    "suggested_action": "删除未引用代码",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        initialized = json.loads(
+            self.run_cli(
+                "state", "maintenance", "init", self.state_path, item["guid"],
+                "--expected-revision", "2", "--input", boundary_path,
+            ).stdout
+        )
+        added = json.loads(
+            self.run_cli(
+                "state", "maintenance", "item", "add", self.state_path, item["guid"],
+                "--expected-revision", str(initialized["revision"]), "--input", backlog_path,
+            ).stdout
+        )
+        frozen = json.loads(
+            self.run_cli(
+                "state", "maintenance", "batch", "freeze", self.state_path, item["guid"],
+                "--expected-revision", str(added["revision"]),
+                "--batch-id", "B1", "--item", "item-001", "--reason", "第一批",
+            ).stdout
+        )
+
+        maintenance = frozen["requirements"][0]["maintenance"]
+        self.assertEqual("maintenance_package", frozen["requirements"][0]["workflow_type"])
+        self.assertEqual("batched", maintenance["backlog"][0]["status"])
+        self.assertEqual("B1", maintenance["batches"][0]["id"])
+
     def test_pending_event_and_lock_commands_round_trip(self):
         self.run_cli("state", "init", self.state_path)
         from runtime.concord_runtime import state

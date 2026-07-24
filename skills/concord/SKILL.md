@@ -19,6 +19,8 @@ For example: `concord, add resumable uploads and preserve the existing API`.
 
 Users may include assurance preference in natural language, for example `concord, 用高保障模式改登录权限校验` or `concord, 轻量处理这个按钮文案`. Treat this as requirement context, not as a lifecycle subcommand.
 
+Broad maintenance requests such as `concord, clean up the order module and fix small bugs` are a maintenance work package, not a command mode. Treat them as one focused requirement with a bounded backlog and batches. The planner must establish the boundary, stop condition, upgrade rules, and initial backlog before implementation. New issues from the user, implementer, or reviewer enter the backlog first; they must not silently expand the current batch.
+
 On the first explicit requirement, initialize or migrate `.concord/state.md`, register and focus it as `UNCLASSIFIED`, then immediately run the runtime `state next-action`. Its first lifecycle action must be `kind: spawn` with role `planner`; acquire the operation lock and call `spawn_agent` in the same turn. Do not replace this handoff with main-session planning, and do not pause merely to ask whether planning may begin. After the planner classifies it as S/M/L/XL, rename the provisional requirement directory and persist both final tier and directory with `state requirement tier` before DP1 or any transition.
 
 After a decision point or agent result, the user confirms, corrects, or continues in plain natural language, for example `The scope is correct, start implementation`. Interpret that message against the focused requirement, update state through the runtime, run `state next-action`, and continue. **Do not ask the user to invoke Concord again.**
@@ -112,6 +114,10 @@ python <runtime> state requirement add .concord/state.md --expected-revision <RE
 python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
 python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance init .concord/state.md <GUID> --expected-revision <REV> --input <boundary.json> --operation-id <OPERATION_ID>
+python <runtime> state maintenance item add .concord/state.md <GUID> --expected-revision <REV> --input <item.json> --operation-id <OPERATION_ID>
+python <runtime> state maintenance batch freeze .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --item item-001 --reason "<reason>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance batch complete .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --summary "<summary>" --operation-id <OPERATION_ID>
 python <runtime> state read .concord/state.md
 python <runtime> state next-action .concord/state.md
 ```
@@ -175,6 +181,42 @@ REQUIREMENT_CLARIFICATION -> REQUIREMENT_CONFIRMED -> TECHNICAL_PLAN
 Tier paths may skip phases as defined by the runtime, but role ownership and `state next-action` remain authoritative. Never improvise a role based only on prose.
 
 Assurance may change the effective route returned and enforced by the runtime. In first strict workflow differentiation, `M + strict` must pass through `PLAN_REVIEW`; `M + light` keeps the shorter `TECHNICAL_PLAN -> READY_TO_IMPLEMENT` route. L/XL already require plan review, and S remains short. Follow `state next-action.assurance_policy` for report style, reviewer pool shape, plan-review requirement, and DP4 batch expectations.
+
+## Maintenance Work Packages
+
+A maintenance work package is a bounded backlog plus a batch workflow. It is for abstract maintenance intent such as cleanup, small bug repair, test catch-up, and local refactoring within an agreed boundary.
+
+Planner duties:
+
+- classify `workflow_type: maintenance_package` in the requirement document when the request is broad or rolling;
+- define what is in scope, what is excluded, and the stop condition;
+- record risk upgrade rules, especially security, permissions, payments, migrations, data integrity, public APIs, and cross-project changes;
+- produce structured backlog items with `id`, `type`, `severity`, `risk`, `source`, `summary`, `affected_files`, `requires_test`, `suggested_action`, and `status`;
+- recommend the first batch, but wait for user confirmation before implementation.
+
+Main-session runtime duties:
+
+- call `state maintenance init` after planner establishes the boundary;
+- call `state maintenance item add` for user, planner, implementer, or reviewer discoveries;
+- call `state maintenance batch freeze` only after the user accepts the next batch;
+- run `state next-action`; when it returns `decision_point: BATCH_FREEZE`, ask the user to confirm or revise the batch;
+- when a frozen batch is returned with `kind: spawn`, hand the batch ID and item list to the implementer;
+- after verification and code review, call `state maintenance batch complete` before asking whether to continue discovery, run another batch, or summarize.
+
+Implementer duties:
+
+- implement only the frozen batch;
+- report new issues as backlog candidates instead of fixing them silently;
+- handle a newly found issue inside the batch only when it blocks the current item, and record the evidence;
+- stop when a discovered item is high risk or outside the agreed boundary.
+
+Reviewer duties:
+
+- verify that changes stay inside the frozen batch;
+- flag batch-external modifications as findings unless the user explicitly expanded the batch;
+- return new issues as backlog candidates when they are real but non-blocking.
+
+For maintenance packages, `state next-action` is batch-aware. A focused requirement with open backlog items but no frozen batch returns `wait_user` with `decision_point: BATCH_FREEZE`. A focused requirement with a frozen batch at `READY_TO_IMPLEMENT` returns `spawn implementer` for that batch. After `state maintenance batch complete`, the requirement returns to `READY_TO_IMPLEMENT` and waits for the user to continue with another batch, add more discoveries, or summarize. The workflow must freeze the batch and must not silently expand it.
 
 ## Review Orchestration
 

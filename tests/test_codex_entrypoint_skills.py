@@ -86,6 +86,25 @@ class CodexEntrypointSkillTests(unittest.TestCase):
         self.assertIn("runtime decision is authoritative", skill)
         self.assertIn("planner recommendation", skill)
 
+    def test_maintenance_work_package_protocol_is_explicit(self):
+        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+        template = (ROOT / "references" / "requirement-doc-template.md").read_text(
+            encoding="utf-8"
+        )
+        schema = (ROOT / "references" / "state-schema.md").read_text(encoding="utf-8")
+
+        for phrase in (
+            "maintenance work package",
+            "bounded backlog",
+            "freeze the batch",
+            "must not silently expand",
+        ):
+            self.assertIn(phrase, skill)
+        self.assertIn("workflow_type", template)
+        self.assertIn("维护型工作包", template)
+        self.assertIn("workflow_type: standard|maintenance_package", schema)
+        self.assertIn("state maintenance batch freeze", schema)
+
     def test_concord_dispatcher_requires_configured_document_language(self):
         text = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
 

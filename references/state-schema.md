@@ -26,6 +26,8 @@ requirements:
     tier: L
     phase: TECHNICAL_PLAN
     directory: docs/concord/0001_批量导入用户_L
+    workflow_type: standard
+    maintenance: null
     assurance:
       mode: strict
       source: auto
@@ -56,6 +58,8 @@ events: []
 - `tier`：首次注册允许 `UNCLASSIFIED`，且此时只能处于 `REQUIREMENT_CLARIFICATION`；planner 分类后必须更新为 `S/M/L/XL`。
 - `phase`：当前 runtime 阶段。
 - `directory`：`docs/concord/<seq>_<name>_<tier>`；可随展示字段调整，不等同于身份。
+- `workflow_type`：`standard` 或 `maintenance_package`。旧状态缺省按 `standard` 处理。
+- `maintenance`：维护型工作包状态；`standard` 时必须为 `null`。
 - `assurance`：当前需求实际保障级别；未判定时为 `null`。判定后包含 `mode`（`light/strict`）、`source`（`auto/user/config`）和简短 `reason`。
 - `pending`：等待用户决策、阻塞或回退信息；无待处理事项时为 `null`。
 - `review_gate`：代码审核通过门禁；保存全部预期/已完成 reviewer、审核 diff 指纹和时间。进入 `CODE_REVIEW` 时清空，只有 `state review record` 可写入 pass。
@@ -83,11 +87,64 @@ events: []
 
 团队配置可通过 `strict_paths`、`strict_keywords` 和 `light_max_tier` 影响 `state assurance decide`。这些策略来自共享配置，命中后必须升级为 `strict`，不得被本机配置或用户轻量请求覆盖。
 
+## 维护型工作包
+
+维护型需求使用 `workflow_type: standard|maintenance_package` 区分。`maintenance_package` 表示一个 bounded backlog 加 batch workflow，不代表新增用户生命周期子命令。
+
+```yaml
+workflow_type: maintenance_package
+maintenance:
+  boundary:
+    include:
+      - "订单模块低风险清理"
+    exclude:
+      - "支付流程"
+      - "数据迁移"
+    stop_condition: "backlog 清空或用户决定停止"
+  backlog:
+    - id: item-001
+      type: bug
+      severity: low
+      risk: low
+      source: planner
+      summary: "订单列表空状态文案不一致"
+      affected_files:
+        - src/orders/list.ts
+      requires_test: true
+      suggested_action: "修正文案并补充空列表用例"
+      status: open
+  batches:
+    - id: B1
+      items:
+        - item-001
+      frozen: true
+      status: planned
+      reason: "同属订单列表低风险修复"
+      created_at: 2026-07-24T10:31:00+08:00
+      completed_at: null
+      summary: null
+```
+
+Backlog item 规则：
+
+- `id` 在当前需求内唯一，格式如 `item-001`。
+- `type` 为 `bug|cleanup|refactor|docs|test`。
+- `severity` 和 `risk` 为 `low|medium|high`。
+- `source` 为 `user|planner|implementer|reviewer`。
+- `status` 为 `open|batched|done|deferred|split`。
+
+Batch 规则：
+
+- 同一时间最多一个 active frozen batch。
+- frozen batch 不允许被静默改写。
+- 新发现 item 默认进入 backlog，不能自动进入当前 batch。
+- batch 完成后 item 置为 `done`，batch 置为 `done`，需求回到继续下一批、补充发现或总结的等待态。
+
 ## Pending
 
 `pending.type` 支持：
 
-- `decision`：必须包含 `decision_point`（`DP1` 至 `DP4`）和 `question`。
+- `decision`：必须包含 `decision_point` 和 `question`。标准阶段允许 `DP1` 至 `DP4`；维护型工作包还允许 `BATCH_FREEZE` 和 `MAINTENANCE_COMPLETE_OR_CONTINUE`。
 - `blocked`：必须包含 `reason`，可带 `required_action`。
 - `rollback`：记录 `from`、`to` 和 `reason`。
 - `git_commit`：代码审核通过后保存 `language`、Conventional Commit `message`、A/M/D/R `files`、`diff_fingerprint`、`generated_at` 和本地化 `question`。确认、修改或跳过前不得清除。
@@ -125,6 +182,12 @@ python <runtime> state requirement add .concord/state.md --expected-revision <RE
 python <runtime> state requirement tier .concord/state.md <GUID> --expected-revision <REV> --tier <S|M|L|XL> --directory "docs/concord/<seq>_<name>_<tier>" --operation-id <OPERATION_ID>
 python <runtime> state assurance decide .concord/state.md <GUID> --expected-revision <REV> --input <context.json> --operation-id <OPERATION_ID>
 python <runtime> state assurance set .concord/state.md <GUID> --expected-revision <REV> --mode light|strict --source auto|user|config --reason "<reason>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance init .concord/state.md <GUID> --expected-revision <REV> --input <boundary.json> --operation-id <OPERATION_ID>
+python <runtime> state maintenance item add .concord/state.md <GUID> --expected-revision <REV> --input <item.json> --operation-id <OPERATION_ID>
+python <runtime> state maintenance item update .concord/state.md <GUID> item-001 --expected-revision <REV> --status deferred --operation-id <OPERATION_ID>
+python <runtime> state maintenance batch freeze .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --item item-001 --reason "<reason>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance batch complete .concord/state.md <GUID> --expected-revision <REV> --batch-id B1 --summary "<summary>" --operation-id <OPERATION_ID>
+python <runtime> state maintenance backlog list .concord/state.md <GUID>
 python <runtime> state read .concord/state.md
 python <runtime> state next-action .concord/state.md
 python <runtime> state lock acquire .concord/state.md <GUID> --expected-revision <REV> --owner main-session --role <ROLE> --command "<summary>"

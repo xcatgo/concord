@@ -120,6 +120,13 @@ LOCK_FIELDS = {
 ASSURANCE_MODES = {"light", "strict"}
 ASSURANCE_SOURCES = {"auto", "user", "config"}
 CONFIGURED_ASSURANCE_MODES = {"auto", "light", "strict"}
+WORKFLOW_TYPES = {"standard", "maintenance_package"}
+MAINTENANCE_ITEM_TYPES = {"bug", "cleanup", "refactor", "docs", "test"}
+MAINTENANCE_LEVELS = {"low", "medium", "high"}
+MAINTENANCE_SOURCES = {"user", "planner", "implementer", "reviewer"}
+MAINTENANCE_ITEM_STATUSES = {"open", "batched", "done", "deferred", "split"}
+MAINTENANCE_BATCH_STATUSES = {"planned", "implementing", "reviewing", "done"}
+DECISION_POINTS = {"DP1", "DP2", "DP3", "DP4", "BATCH_FREEZE", "MAINTENANCE_COMPLETE_OR_CONTINUE"}
 TIER_ORDER = {"S": 0, "M": 1, "L": 2, "XL": 3}
 HARD_RISK_TERMS = {
     "安全",
@@ -194,6 +201,8 @@ def new_requirement(name: str, tier: str, directory: str, guid: str | None = Non
         "tier": tier,
         "phase": "REQUIREMENT_CLARIFICATION",
         "directory": directory.replace("\\", "/"),
+        "workflow_type": "standard",
+        "maintenance": None,
         "assurance": None,
         "review_gate": None,
         "pending": None,
@@ -248,6 +257,12 @@ def validate_state(state: dict[str, Any]) -> None:
             raise ValueError(f"phase {phase!r} is not valid for tier {tier!r}")
         if not item.get("directory"):
             raise ValueError("requirement directory is required")
+        item.setdefault("workflow_type", "standard")
+        workflow_type = item.get("workflow_type")
+        if workflow_type not in WORKFLOW_TYPES:
+            raise ValueError("workflow_type must be standard or maintenance_package")
+        item.setdefault("maintenance", None)
+        _validate_maintenance_state(item)
         item.setdefault("assurance", None)
         assurance = item.get("assurance")
         if assurance is not None:
@@ -294,8 +309,8 @@ def validate_state(state: dict[str, Any]) -> None:
             }:
                 raise ValueError("pending must be a decision, blocked, rollback, git_commit, or null")
             if pending["type"] == "decision":
-                if pending.get("decision_point") not in {"DP1", "DP2", "DP3", "DP4"}:
-                    raise ValueError("decision pending requires decision_point DP1-DP4")
+                if pending.get("decision_point") not in DECISION_POINTS:
+                    raise ValueError("decision pending requires a known decision_point")
                 if not pending.get("question"):
                     raise ValueError("decision pending requires a question")
             if pending["type"] == "blocked" and not pending.get("reason"):
@@ -504,6 +519,7 @@ def _render_body(state: dict[str, Any]) -> str:
             [
                 f"- Requirement: {focused['seq']} {focused['name']} ({focused['tier']})",
                 f"- Phase: {focused['phase']}",
+                f"- Workflow Type: {focused.get('workflow_type', 'standard')}",
                 f"- Assurance: {assurance_summary}",
                 f"- GUID: `{focused['guid']}`",
                 f"- Next: {_pending_summary(focused.get('pending'))}",
@@ -517,15 +533,22 @@ def _render_body(state: dict[str, Any]) -> str:
         lines.append(f"- `{lock['role']}` by `{lock['owner']}` until {lock['expires_at']} (`{lock['id']}`)")
     else:
         lines.append("No active operation.")
-    lines.extend(["", "## Requirements", "", "| Seq | Name | Tier | Phase | Assurance | Pending |", "|---|---|---|---|---|---|"])
+    lines.extend([
+        "",
+        "## Requirements",
+        "",
+        "| Seq | Name | Tier | Phase | Workflow | Assurance | Pending |",
+        "|---|---|---|---|---|---|---|",
+    ])
     for item in state["requirements"]:
         assurance = item.get("assurance")
         assurance_mode = assurance["mode"] if assurance else "-"
         lines.append(
-            f"| {item['seq']} | {item['name']} | {item['tier']} | {item['phase']} | {assurance_mode} | {_pending_summary(item.get('pending'))} |"
+            f"| {item['seq']} | {item['name']} | {item['tier']} | {item['phase']} | "
+            f"{item.get('workflow_type', 'standard')} | {assurance_mode} | {_pending_summary(item.get('pending'))} |"
         )
     if not state["requirements"]:
-        lines.append("| - | - | - | - | - | - |")
+        lines.append("| - | - | - | - | - | - | - |")
     lines.extend(["", "## Event Log", ""])
     for event in reversed(state["events"]):
         artifacts = ", ".join(event.get("artifacts", []))
@@ -554,6 +577,31 @@ def _effective_tier_path(item: dict[str, Any]) -> list[str]:
     if tier == "M" and assurance_mode == "strict":
         return M_STRICT_PATH
     return TIER_PATHS[tier]
+
+
+def _maintenance_open_item_ids(item: dict[str, Any]) -> list[str]:
+    maintenance = item.get("maintenance")
+    if not isinstance(maintenance, dict):
+        return []
+    return [
+        backlog_item["id"]
+        for backlog_item in maintenance.get("backlog", [])
+        if backlog_item.get("status") == "open"
+    ]
+
+
+def _active_maintenance_batch(item: dict[str, Any]) -> dict[str, Any] | None:
+    maintenance = item.get("maintenance")
+    if not isinstance(maintenance, dict):
+        return None
+    for batch in maintenance.get("batches", []):
+        if batch.get("frozen") and batch.get("status") in {"planned", "implementing", "reviewing"}:
+            return batch
+    return None
+
+
+def _is_maintenance_package(item: dict[str, Any]) -> bool:
+    return item.get("workflow_type") == "maintenance_package"
 
 
 def _assurance_policy(item: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -687,6 +735,324 @@ def _require_operation_access(
         raise ValueError("the exact active operation id is required for this state write")
     if guid is not None and lock["requirement_guid"] != guid:
         raise ValueError("operation lock belongs to a different requirement")
+
+
+def _validate_string_list(value: Any, field: str, allow_empty: bool = True) -> None:
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise ValueError(f"{field} must be a list of non-empty strings")
+    if not allow_empty and not value:
+        raise ValueError(f"{field} must not be empty")
+
+
+def _validate_maintenance_boundary(boundary: Any) -> None:
+    if not isinstance(boundary, dict) or set(boundary) != {"include", "exclude", "stop_condition"}:
+        raise ValueError("maintenance boundary requires include, exclude, and stop_condition")
+    _validate_string_list(boundary["include"], "maintenance.boundary.include", allow_empty=False)
+    _validate_string_list(boundary["exclude"], "maintenance.boundary.exclude")
+    if not isinstance(boundary["stop_condition"], str) or not boundary["stop_condition"].strip():
+        raise ValueError("maintenance.boundary.stop_condition is required")
+
+
+def _validate_maintenance_item(item: Any) -> None:
+    required = {
+        "id", "type", "severity", "risk", "source", "summary",
+        "affected_files", "requires_test", "suggested_action", "status",
+    }
+    if not isinstance(item, dict) or set(item) != required:
+        raise ValueError("maintenance backlog item has invalid fields")
+    if not re.fullmatch(r"item-\d{3,}", str(item["id"])):
+        raise ValueError("maintenance backlog item id must look like item-001")
+    if item["type"] not in MAINTENANCE_ITEM_TYPES:
+        raise ValueError("maintenance backlog item type is invalid")
+    if item["severity"] not in MAINTENANCE_LEVELS or item["risk"] not in MAINTENANCE_LEVELS:
+        raise ValueError("maintenance backlog item severity and risk must be low, medium, or high")
+    if item["source"] not in MAINTENANCE_SOURCES:
+        raise ValueError("maintenance backlog item source is invalid")
+    if not isinstance(item["summary"], str) or not item["summary"].strip():
+        raise ValueError("maintenance backlog item summary is required")
+    _validate_string_list(item["affected_files"], "maintenance backlog affected_files")
+    if not isinstance(item["requires_test"], bool):
+        raise ValueError("maintenance backlog requires_test must be boolean")
+    if not isinstance(item["suggested_action"], str) or not item["suggested_action"].strip():
+        raise ValueError("maintenance backlog suggested_action is required")
+    if item["status"] not in MAINTENANCE_ITEM_STATUSES:
+        raise ValueError("maintenance backlog item status is invalid")
+
+
+def _validate_maintenance_batch(batch: Any, item_ids: set[str]) -> None:
+    required = {"id", "items", "frozen", "status", "reason", "created_at", "completed_at", "summary"}
+    if not isinstance(batch, dict) or set(batch) != required:
+        raise ValueError("maintenance batch has invalid fields")
+    if not re.fullmatch(r"B\d+", str(batch["id"])):
+        raise ValueError("maintenance batch id must look like B1")
+    _validate_string_list(batch["items"], "maintenance batch items", allow_empty=False)
+    if len(set(batch["items"])) != len(batch["items"]):
+        raise ValueError("duplicate maintenance batch item")
+    unknown = [item_id for item_id in batch["items"] if item_id not in item_ids]
+    if unknown:
+        raise ValueError(f"maintenance batch references unknown items: {', '.join(unknown)}")
+    if not isinstance(batch["frozen"], bool):
+        raise ValueError("maintenance batch frozen must be boolean")
+    if batch["status"] not in MAINTENANCE_BATCH_STATUSES:
+        raise ValueError("maintenance batch status is invalid")
+    if not isinstance(batch["reason"], str) or not batch["reason"].strip():
+        raise ValueError("maintenance batch reason is required")
+    _parse_timestamp(batch["created_at"], "maintenance.batch.created_at")
+    if batch["completed_at"] is not None:
+        _parse_timestamp(batch["completed_at"], "maintenance.batch.completed_at")
+    if batch["summary"] is not None and not isinstance(batch["summary"], str):
+        raise ValueError("maintenance batch summary must be a string or null")
+
+
+def _validate_maintenance_state(requirement: dict[str, Any]) -> None:
+    workflow_type = requirement.get("workflow_type")
+    maintenance = requirement.get("maintenance")
+    if workflow_type == "standard":
+        if maintenance is not None:
+            raise ValueError("standard requirements must not contain maintenance data")
+        return
+    if not isinstance(maintenance, dict) or set(maintenance) != {"boundary", "backlog", "batches"}:
+        raise ValueError("maintenance_package requirements require boundary, backlog, and batches")
+    _validate_maintenance_boundary(maintenance["boundary"])
+    backlog = maintenance["backlog"]
+    batches = maintenance["batches"]
+    if not isinstance(backlog, list) or not isinstance(batches, list):
+        raise ValueError("maintenance backlog and batches must be lists")
+    item_ids: set[str] = set()
+    for backlog_item in backlog:
+        _validate_maintenance_item(backlog_item)
+        if backlog_item["id"] in item_ids:
+            raise ValueError(f"duplicate maintenance backlog item id: {backlog_item['id']}")
+        item_ids.add(backlog_item["id"])
+    batch_ids: set[str] = set()
+    active_batches = 0
+    referenced_statuses: dict[str, str] = {}
+    for batch in batches:
+        _validate_maintenance_batch(batch, item_ids)
+        if batch["id"] in batch_ids:
+            raise ValueError(f"duplicate maintenance batch id: {batch['id']}")
+        batch_ids.add(batch["id"])
+        if batch["frozen"] and batch["status"] in {"planned", "implementing", "reviewing"}:
+            active_batches += 1
+            for item_id in batch["items"]:
+                referenced_statuses[item_id] = "batched"
+        if batch["status"] == "done":
+            for item_id in batch["items"]:
+                referenced_statuses[item_id] = "done"
+    if active_batches > 1:
+        raise ValueError("only one active frozen maintenance batch is allowed")
+    for backlog_item in backlog:
+        expected_status = referenced_statuses.get(backlog_item["id"])
+        if expected_status == "batched" and backlog_item["status"] != "batched":
+            raise ValueError("active frozen batch items must remain batched")
+        if expected_status == "done" and backlog_item["status"] != "done":
+            raise ValueError("completed maintenance batch items must be done")
+        if backlog_item["status"] == "batched" and expected_status != "batched":
+            raise ValueError("batched maintenance items must belong to an active frozen batch")
+
+
+def _require_maintenance(item: dict[str, Any]) -> dict[str, Any]:
+    if not _is_maintenance_package(item) or not isinstance(item.get("maintenance"), dict):
+        raise ValueError("requirement is not a maintenance_package")
+    return item["maintenance"]
+
+
+def init_maintenance(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    boundary: dict[str, Any],
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    _validate_maintenance_boundary(boundary)
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    item = _find_requirement(state, guid)
+    if _is_maintenance_package(item) and item.get("maintenance"):
+        raise ValueError("maintenance work package is already initialized")
+    item["workflow_type"] = "maintenance_package"
+    item["maintenance"] = {"boundary": boundary, "backlog": [], "batches": []}
+    item["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": item["phase"],
+            "action": "maintenance-initialized",
+            "summary": f"Initialized maintenance work package: {boundary['stop_condition']}",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def add_maintenance_item(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    item: dict[str, Any],
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    next_item = {**item, "status": item.get("status", "open")}
+    _validate_maintenance_item(next_item)
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    if any(existing["id"] == next_item["id"] for existing in maintenance["backlog"]):
+        raise ValueError(f"duplicate maintenance backlog item id: {next_item['id']}")
+    maintenance["backlog"].append(next_item)
+    requirement["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": requirement["phase"],
+            "action": "maintenance-item-added",
+            "summary": f"{next_item['id']}: {next_item['summary']}",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def update_maintenance_item(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    item_id: str,
+    status: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if status not in MAINTENANCE_ITEM_STATUSES:
+        raise ValueError("maintenance backlog item status is invalid")
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    backlog_item = next((entry for entry in maintenance["backlog"] if entry["id"] == item_id), None)
+    if backlog_item is None:
+        raise ValueError(f"maintenance backlog item {item_id!r} does not exist")
+    backlog_item["status"] = status
+    requirement["last_updated"] = _now()
+    return write_state(path, state, expected_revision)
+
+
+def freeze_maintenance_batch(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    batch_id: str,
+    items: list[str],
+    reason: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    if any(batch["id"] == batch_id for batch in maintenance["batches"]):
+        raise ValueError(f"frozen batch {batch_id} already exists")
+    if _active_maintenance_batch(requirement):
+        raise ValueError("another frozen batch is already active")
+    backlog_by_id = {entry["id"]: entry for entry in maintenance["backlog"]}
+    if not items:
+        raise ValueError("maintenance batch items must not be empty")
+    for item_id in items:
+        if item_id not in backlog_by_id:
+            raise ValueError(f"maintenance backlog item {item_id!r} does not exist")
+        if backlog_by_id[item_id]["status"] != "open":
+            raise ValueError(f"maintenance backlog item {item_id!r} is not open")
+    batch = {
+        "id": batch_id,
+        "items": items,
+        "frozen": True,
+        "status": "planned",
+        "reason": reason,
+        "created_at": _now(),
+        "completed_at": None,
+        "summary": None,
+    }
+    _validate_maintenance_batch(batch, set(backlog_by_id))
+    for item_id in items:
+        backlog_by_id[item_id]["status"] = "batched"
+    maintenance["batches"].append(batch)
+    requirement["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": requirement["phase"],
+            "action": "maintenance-batch-frozen",
+            "summary": f"{batch_id}: {', '.join(items)}",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def complete_maintenance_batch(
+    path: str | os.PathLike[str],
+    guid: str,
+    expected_revision: int,
+    batch_id: str,
+    summary: str,
+    operation_id: str | None = None,
+) -> dict[str, Any]:
+    if not summary.strip():
+        raise ValueError("maintenance batch completion summary is required")
+    state = load_state(path)
+    _require_operation_access(state, guid, operation_id)
+    if state["revision"] != expected_revision:
+        raise ValueError(f"revision conflict: expected {expected_revision}, found {state['revision']}")
+    requirement = _find_requirement(state, guid)
+    maintenance = _require_maintenance(requirement)
+    batch = next((entry for entry in maintenance["batches"] if entry["id"] == batch_id), None)
+    if batch is None:
+        raise ValueError(f"maintenance batch {batch_id!r} does not exist")
+    if not batch["frozen"] or batch["status"] == "done":
+        raise ValueError("maintenance batch is not active")
+    backlog_by_id = {entry["id"]: entry for entry in maintenance["backlog"]}
+    for item_id in batch["items"]:
+        backlog_by_id[item_id]["status"] = "done"
+    batch["status"] = "done"
+    batch["completed_at"] = _now()
+    batch["summary"] = summary
+    if requirement["phase"] == "CODE_REVIEW":
+        requirement["phase"] = "READY_TO_IMPLEMENT"
+        requirement["review_gate"] = None
+    requirement["last_updated"] = _now()
+    state["events"].append(
+        {
+            "at": _now(),
+            "requirement_guid": guid,
+            "actor": "main-session",
+            "phase": requirement["phase"],
+            "action": "maintenance-batch-completed",
+            "summary": f"{batch_id}: {summary}",
+            "artifacts": [],
+        }
+    )
+    return write_state(path, state, expected_revision)
+
+
+def list_maintenance_backlog(state_or_path: dict[str, Any] | str | os.PathLike[str], guid: str) -> list[dict[str, Any]]:
+    state = load_state(state_or_path) if not isinstance(state_or_path, dict) else state_or_path
+    validate_state(state)
+    item = _find_requirement(state, guid)
+    maintenance = _require_maintenance(item)
+    return maintenance["backlog"]
 
 
 def add_requirement(
@@ -1284,6 +1650,44 @@ def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[
             "kind": "complete", "requirement_guid": item["guid"],
             "assurance": assurance, "assurance_policy": assurance_policy,
         }
+    if _is_maintenance_package(item):
+        maintenance = item["maintenance"]
+        active_batch = _active_maintenance_batch(item)
+        open_items = _maintenance_open_item_ids(item)
+        if item["phase"] == "READY_TO_IMPLEMENT":
+            if active_batch:
+                return {
+                    "kind": "spawn",
+                    "role": "implementer",
+                    "phase": item["phase"],
+                    "requirement_guid": item["guid"],
+                    "directory": item["directory"],
+                    "workflow_type": "maintenance_package",
+                    "batch": active_batch,
+                    "assurance": assurance,
+                    "assurance_policy": assurance_policy,
+                }
+            if open_items:
+                return {
+                    "kind": "wait_user",
+                    "decision_point": "BATCH_FREEZE",
+                    "question": "Confirm the next maintenance batch before implementation.",
+                    "requirement_guid": item["guid"],
+                    "workflow_type": "maintenance_package",
+                    "open_items": open_items,
+                    "assurance": assurance,
+                    "assurance_policy": assurance_policy,
+                }
+            if maintenance["backlog"]:
+                return {
+                    "kind": "wait_user",
+                    "decision_point": "MAINTENANCE_COMPLETE_OR_CONTINUE",
+                    "question": "All current maintenance backlog items are handled. Continue discovery, add items, or summarize?",
+                    "requirement_guid": item["guid"],
+                    "workflow_type": "maintenance_package",
+                    "assurance": assurance,
+                    "assurance_policy": assurance_policy,
+                }
     if item["phase"] == "READY_TO_IMPLEMENT":
         return {
             "kind": "wait_user",

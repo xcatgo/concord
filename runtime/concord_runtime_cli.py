@@ -121,6 +121,52 @@ def main(argv: list[str]) -> int:
     assurance_set.add_argument("--reason", required=True)
     assurance_set.add_argument("--operation-id")
 
+    maintenance_parser = state_sub.add_parser("maintenance")
+    maintenance_sub = maintenance_parser.add_subparsers(dest="maintenance_command")
+    maintenance_init = maintenance_sub.add_parser("init")
+    maintenance_init.add_argument("path")
+    maintenance_init.add_argument("guid")
+    maintenance_init.add_argument("--expected-revision", type=int, required=True)
+    maintenance_init.add_argument("--input", required=True)
+    maintenance_init.add_argument("--operation-id")
+    maintenance_item = maintenance_sub.add_parser("item")
+    maintenance_item_sub = maintenance_item.add_subparsers(dest="maintenance_item_command")
+    maintenance_item_add = maintenance_item_sub.add_parser("add")
+    maintenance_item_add.add_argument("path")
+    maintenance_item_add.add_argument("guid")
+    maintenance_item_add.add_argument("--expected-revision", type=int, required=True)
+    maintenance_item_add.add_argument("--input", required=True)
+    maintenance_item_add.add_argument("--operation-id")
+    maintenance_item_update = maintenance_item_sub.add_parser("update")
+    maintenance_item_update.add_argument("path")
+    maintenance_item_update.add_argument("guid")
+    maintenance_item_update.add_argument("item_id")
+    maintenance_item_update.add_argument("--expected-revision", type=int, required=True)
+    maintenance_item_update.add_argument("--status", required=True)
+    maintenance_item_update.add_argument("--operation-id")
+    maintenance_batch = maintenance_sub.add_parser("batch")
+    maintenance_batch_sub = maintenance_batch.add_subparsers(dest="maintenance_batch_command")
+    maintenance_batch_freeze = maintenance_batch_sub.add_parser("freeze")
+    maintenance_batch_freeze.add_argument("path")
+    maintenance_batch_freeze.add_argument("guid")
+    maintenance_batch_freeze.add_argument("--expected-revision", type=int, required=True)
+    maintenance_batch_freeze.add_argument("--batch-id", required=True)
+    maintenance_batch_freeze.add_argument("--item", action="append", required=True)
+    maintenance_batch_freeze.add_argument("--reason", required=True)
+    maintenance_batch_freeze.add_argument("--operation-id")
+    maintenance_batch_complete = maintenance_batch_sub.add_parser("complete")
+    maintenance_batch_complete.add_argument("path")
+    maintenance_batch_complete.add_argument("guid")
+    maintenance_batch_complete.add_argument("--expected-revision", type=int, required=True)
+    maintenance_batch_complete.add_argument("--batch-id", required=True)
+    maintenance_batch_complete.add_argument("--summary", required=True)
+    maintenance_batch_complete.add_argument("--operation-id")
+    maintenance_backlog = maintenance_sub.add_parser("backlog")
+    maintenance_backlog_sub = maintenance_backlog.add_subparsers(dest="maintenance_backlog_command")
+    maintenance_backlog_list = maintenance_backlog_sub.add_parser("list")
+    maintenance_backlog_list.add_argument("path")
+    maintenance_backlog_list.add_argument("guid")
+
     state_review_parser = state_sub.add_parser("review")
     state_review_sub = state_review_parser.add_subparsers(dest="state_review_command")
     state_review_record = state_review_sub.add_parser("record")
@@ -294,6 +340,71 @@ def main(argv: list[str]) -> int:
                     args.source, args.reason, args.operation_id,
                 )
             )
+            return 0
+        if args.state_command == "maintenance" and args.maintenance_command == "init":
+            boundary = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            _print(
+                state.init_maintenance(
+                    Path(args.path), args.guid, args.expected_revision, boundary,
+                    args.operation_id,
+                )
+            )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "item"
+            and args.maintenance_item_command == "add"
+        ):
+            item = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            _print(
+                state.add_maintenance_item(
+                    Path(args.path), args.guid, args.expected_revision, item,
+                    args.operation_id,
+                )
+            )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "item"
+            and args.maintenance_item_command == "update"
+        ):
+            _print(
+                state.update_maintenance_item(
+                    Path(args.path), args.guid, args.expected_revision, args.item_id,
+                    args.status, args.operation_id,
+                )
+            )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "batch"
+            and args.maintenance_batch_command == "freeze"
+        ):
+            _print(
+                state.freeze_maintenance_batch(
+                    Path(args.path), args.guid, args.expected_revision, args.batch_id,
+                    args.item, args.reason, args.operation_id,
+                )
+            )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "batch"
+            and args.maintenance_batch_command == "complete"
+        ):
+            _print(
+                state.complete_maintenance_batch(
+                    Path(args.path), args.guid, args.expected_revision, args.batch_id,
+                    args.summary, args.operation_id,
+                )
+            )
+            return 0
+        if (
+            args.state_command == "maintenance"
+            and args.maintenance_command == "backlog"
+            and args.maintenance_backlog_command == "list"
+        ):
+            _print(state.list_maintenance_backlog(Path(args.path), args.guid))
             return 0
         if args.state_command == "review" and args.state_review_command == "record":
             result = json.loads(Path(args.input).read_text(encoding="utf-8"))

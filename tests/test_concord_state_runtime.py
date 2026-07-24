@@ -90,6 +90,261 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         self.assertIn("Assurance", text)
         self.assertIn("strict", text)
 
+    def test_maintenance_work_package_round_trip_and_rendering(self):
+        guid, written = self._write_requirement("M")
+
+        updated = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            boundary={
+                "include": ["订单模块低风险清理"],
+                "exclude": ["支付流程", "数据迁移"],
+                "stop_condition": "backlog 清空或用户决定停止",
+            },
+        )
+        item = updated["requirements"][0]
+
+        self.assertEqual("maintenance_package", item["workflow_type"])
+        self.assertEqual([], item["maintenance"]["backlog"])
+        self.assertEqual([], item["maintenance"]["batches"])
+
+        loaded = self.runtime.load_state(self.state_path)
+        text = self.state_path.read_text(encoding="utf-8")
+        self.assertEqual("maintenance_package", loaded["requirements"][0]["workflow_type"])
+        self.assertIn("Workflow Type", text)
+        self.assertIn("maintenance_package", text)
+
+    def test_maintenance_items_and_batches_are_structured(self):
+        guid, _ = self._write_requirement("M")
+        current = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            boundary={
+                "include": ["订单模块"],
+                "exclude": ["支付流程"],
+                "stop_condition": "用户停止",
+            },
+        )
+        added = self.runtime.add_maintenance_item(
+            self.state_path,
+            guid,
+            expected_revision=current["revision"],
+            item={
+                "id": "item-001",
+                "type": "bug",
+                "severity": "low",
+                "risk": "low",
+                "source": "planner",
+                "summary": "订单列表空状态文案不一致",
+                "affected_files": ["src/orders/list.ts"],
+                "requires_test": True,
+                "suggested_action": "修正文案并补测试",
+            },
+        )
+        frozen = self.runtime.freeze_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=added["revision"],
+            batch_id="B1",
+            items=["item-001"],
+            reason="同属订单列表低风险修复",
+        )
+
+        maintenance = frozen["requirements"][0]["maintenance"]
+        self.assertEqual("batched", maintenance["backlog"][0]["status"])
+        self.assertEqual("B1", maintenance["batches"][0]["id"])
+        self.assertTrue(maintenance["batches"][0]["frozen"])
+
+        with self.assertRaisesRegex(ValueError, "frozen batch"):
+            self.runtime.freeze_maintenance_batch(
+                self.state_path,
+                guid,
+                expected_revision=frozen["revision"],
+                batch_id="B1",
+                items=["item-001"],
+                reason="try to rewrite",
+            )
+
+    def test_maintenance_pending_decision_points_are_valid(self):
+        guid, _ = self._write_requirement("M")
+
+        pending = self.runtime.set_pending(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            pending={
+                "type": "decision",
+                "decision_point": "BATCH_FREEZE",
+                "question": "确认冻结第一批？",
+            },
+        )
+        self.assertEqual("BATCH_FREEZE", pending["requirements"][0]["pending"]["decision_point"])
+
+        cleared = self.runtime.clear_pending(
+            self.state_path,
+            guid,
+            expected_revision=pending["revision"],
+        )
+        completed = self.runtime.set_pending(
+            self.state_path,
+            guid,
+            expected_revision=cleared["revision"],
+            pending={
+                "type": "decision",
+                "decision_point": "MAINTENANCE_COMPLETE_OR_CONTINUE",
+                "question": "继续下一批还是总结？",
+            },
+        )
+        self.assertEqual(
+            "MAINTENANCE_COMPLETE_OR_CONTINUE",
+            completed["requirements"][0]["pending"]["decision_point"],
+        )
+
+    def test_maintenance_validation_rejects_batch_item_status_drift(self):
+        guid, _ = self._write_requirement("M")
+        initialized = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=1,
+            boundary={"include": ["订单模块"], "exclude": [], "stop_condition": "用户停止"},
+        )
+        added = self.runtime.add_maintenance_item(
+            self.state_path,
+            guid,
+            expected_revision=initialized["revision"],
+            item={
+                "id": "item-001",
+                "type": "bug",
+                "severity": "low",
+                "risk": "low",
+                "source": "planner",
+                "summary": "空状态文案不一致",
+                "affected_files": [],
+                "requires_test": True,
+                "suggested_action": "修复并验证",
+            },
+        )
+        frozen = self.runtime.freeze_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=added["revision"],
+            batch_id="B1",
+            items=["item-001"],
+            reason="第一批",
+        )
+
+        with self.assertRaisesRegex(ValueError, "active frozen batch"):
+            self.runtime.update_maintenance_item(
+                self.state_path,
+                guid,
+                expected_revision=frozen["revision"],
+                item_id="item-001",
+                status="open",
+            )
+
+        broken = self.runtime.load_state(self.state_path)
+        broken["requirements"][0]["maintenance"]["batches"][0]["items"].append("item-001")
+        with self.assertRaisesRegex(ValueError, "duplicate maintenance batch item"):
+            self.runtime.validate_state(broken)
+
+    def test_maintenance_next_action_waits_for_batch_freeze_then_spawns_implementer(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "READY_TO_IMPLEMENT"
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        initialized = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            boundary={"include": ["订单模块"], "exclude": ["支付流程"], "stop_condition": "用户停止"},
+        )
+        added = self.runtime.add_maintenance_item(
+            self.state_path,
+            guid,
+            expected_revision=initialized["revision"],
+            item={
+                "id": "item-001",
+                "type": "cleanup",
+                "severity": "low",
+                "risk": "low",
+                "source": "planner",
+                "summary": "删除未使用 helper",
+                "affected_files": ["src/orders/helper.ts"],
+                "requires_test": False,
+                "suggested_action": "删除未引用代码",
+            },
+        )
+
+        action = self.runtime.next_action(added)
+        self.assertEqual("wait_user", action["kind"])
+        self.assertEqual("BATCH_FREEZE", action["decision_point"])
+        self.assertEqual(["item-001"], action["open_items"])
+
+        frozen = self.runtime.freeze_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=added["revision"],
+            batch_id="B1",
+            items=["item-001"],
+            reason="第一批低风险清理",
+        )
+        action = self.runtime.next_action(frozen)
+
+        self.assertEqual("spawn", action["kind"])
+        self.assertEqual("implementer", action["role"])
+        self.assertEqual("B1", action["batch"]["id"])
+
+    def test_maintenance_batch_completion_moves_items_done_and_waits_for_next_batch(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "CODE_REVIEW"
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+        initialized = self.runtime.init_maintenance(
+            self.state_path,
+            guid,
+            expected_revision=2,
+            boundary={"include": ["订单模块"], "exclude": [], "stop_condition": "用户停止"},
+        )
+        added = self.runtime.add_maintenance_item(
+            self.state_path,
+            guid,
+            expected_revision=initialized["revision"],
+            item={
+                "id": "item-001",
+                "type": "bug",
+                "severity": "low",
+                "risk": "low",
+                "source": "planner",
+                "summary": "空状态文案不一致",
+                "affected_files": [],
+                "requires_test": True,
+                "suggested_action": "修复并验证",
+            },
+        )
+        frozen = self.runtime.freeze_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=added["revision"],
+            batch_id="B1",
+            items=["item-001"],
+            reason="第一批",
+        )
+        completed = self.runtime.complete_maintenance_batch(
+            self.state_path,
+            guid,
+            expected_revision=frozen["revision"],
+            batch_id="B1",
+            summary="B1 已验证并审核",
+        )
+
+        requirement = completed["requirements"][0]
+        self.assertEqual("done", requirement["maintenance"]["backlog"][0]["status"])
+        self.assertEqual("done", requirement["maintenance"]["batches"][0]["status"])
+        self.assertEqual("READY_TO_IMPLEMENT", requirement["phase"])
+        action = self.runtime.next_action(completed)
+        self.assertEqual("wait_user", action["kind"])
+        self.assertEqual("MAINTENANCE_COMPLETE_OR_CONTINUE", action["decision_point"])
+
     def test_validation_rejects_invalid_assurance(self):
         invalid_values = [
             {"mode": "auto", "source": "auto", "reason": "not concrete"},

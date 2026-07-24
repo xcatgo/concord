@@ -15,6 +15,7 @@ seq: "0000"
 name: <需求名>
 tier: S/M/L/XL
 phase: 需求确认
+workflow_type: standard|maintenance_package
 requested_assurance: auto|light|strict|null
 risk_signals: []
 recommended_assurance: light|strict
@@ -44,6 +45,29 @@ last_updated: YYYY-MM-DD HH:MM
   - <基于需求、代码现状、项目约束或开放问题的风险信号>
 - recommended_assurance: <planner 建议的 light 或 strict>
 - 说明：planner 只给建议，主会话必须调用 runtime `state assurance decide`，最终以 runtime 写入 `.concord/state.md` 的结果为准。
+
+## 维护型工作包
+
+> 仅当 `workflow_type: maintenance_package` 时填写。普通单点需求保留本节为空或写“不适用”。
+
+### 边界
+
+- 做：
+- 不做：
+- 停止条件：
+- 升级或拆分规则：
+
+### Backlog
+
+| ID | 类型 | 严重度 | 风险 | 来源 | 摘要 | 影响文件 | 需要测试 | 状态 |
+|---|---|---|---|---|---|---|---|---|
+
+### Batch 历史
+
+| Batch | Items | 状态 | 冻结原因 | 完成摘要 |
+|---|---|---|---|---|
+
+维护型工作包必须先建立 bounded backlog，再 freeze the batch 后实施。用户、implementer 或 reviewer 新发现的问题先进入 backlog；除非用户明确确认，否则 must not silently expand 当前 batch。
 
 ## 阶段文档
 
