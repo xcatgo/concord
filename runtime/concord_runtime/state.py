@@ -70,6 +70,18 @@ TIER_PATHS = {
     ],
 }
 
+M_STRICT_PATH = [
+    "REQUIREMENT_CLARIFICATION",
+    "REQUIREMENT_CONFIRMED",
+    "TECHNICAL_PLAN",
+    "PLAN_REVIEW",
+    "READY_TO_IMPLEMENT",
+    "IMPLEMENTING",
+    "CODE_REVIEW",
+    "COMPLETED",
+    "ARCHIVED",
+]
+
 CHINESE_PHASES = {
     "初始化": "REQUIREMENT_CLARIFICATION",
     "需求澄清": "REQUIREMENT_CLARIFICATION",
@@ -230,7 +242,7 @@ def validate_state(state: dict[str, Any]) -> None:
                 raise ValueError("unclassified requirements must remain in clarification")
         elif tier not in TIER_PATHS:
             raise ValueError(f"invalid tier {tier!r}")
-        elif phase not in PHASES or phase not in TIER_PATHS[tier]:
+        elif phase not in PHASES or phase not in _effective_tier_path(item):
             raise ValueError(f"phase {phase!r} is not valid for tier {tier!r}")
         if not item.get("directory"):
             raise ValueError("requirement directory is required")
@@ -531,6 +543,29 @@ def _pending_summary(pending: dict[str, Any] | None) -> str:
     if pending.get("type") == "decision":
         return f"{pending.get('decision_point', 'decision')}: {pending.get('question', '')}"
     return str(pending.get("reason") or pending.get("required_action") or pending.get("type"))
+
+
+def _effective_tier_path(item: dict[str, Any]) -> list[str]:
+    tier = item.get("tier")
+    assurance = item.get("assurance")
+    assurance_mode = assurance.get("mode") if isinstance(assurance, dict) else None
+    if tier == "M" and assurance_mode == "strict":
+        return M_STRICT_PATH
+    return TIER_PATHS[tier]
+
+
+def _assurance_policy(item: dict[str, Any] | None) -> dict[str, Any] | None:
+    if item is None:
+        return None
+    mode = (item.get("assurance") or {}).get("mode")
+    strict = mode == "strict"
+    return {
+        "mode": mode,
+        "report_style": "evidence" if strict else "brief",
+        "reviewer_pool": "configured_pool" if strict else "single",
+        "plan_review_required": strict and item.get("tier") in {"M", "L", "XL"},
+        "dp4_batches": strict and item.get("tier") in {"L", "XL"},
+    }
 
 
 def _serialize_state(state: dict[str, Any]) -> str:
@@ -1076,6 +1111,15 @@ def _lock_is_expired(lock: dict[str, Any]) -> bool:
 def _assurance_for_guid(state: dict[str, Any], guid: str | None) -> dict[str, Any] | None:
     if guid is None:
         return None
+
+
+def _assurance_policy_for_guid(state: dict[str, Any], guid: str | None) -> dict[str, Any] | None:
+    if guid is None:
+        return None
+    try:
+        return _assurance_policy(_find_requirement(state, guid))
+    except ValueError:
+        return None
     try:
         return _find_requirement(state, guid).get("assurance")
     except ValueError:
@@ -1172,22 +1216,34 @@ def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[
             "operation_lock": lock,
             "recoverable": _lock_is_expired(lock),
             "assurance": _assurance_for_guid(state, lock.get("requirement_guid")),
+            "assurance_policy": _assurance_policy_for_guid(state, lock.get("requirement_guid")),
         }
     if not state["focus_requirement"]:
         return {
             "kind": "wait_user",
             "question": "Describe a requirement to start Concord.",
             "assurance": None,
+            "assurance_policy": None,
         }
     item = _find_requirement(state, state["focus_requirement"])
     assurance = item.get("assurance")
+    assurance_policy = _assurance_policy(item)
     if item.get("pending"):
         pending = item["pending"]
         if pending["type"] == "blocked":
-            return {"kind": "blocked", **pending, "requirement_guid": item["guid"], "assurance": assurance}
-        return {"kind": "wait_user", **pending, "requirement_guid": item["guid"], "assurance": assurance}
+            return {
+                "kind": "blocked", **pending, "requirement_guid": item["guid"],
+                "assurance": assurance, "assurance_policy": assurance_policy,
+            }
+        return {
+            "kind": "wait_user", **pending, "requirement_guid": item["guid"],
+            "assurance": assurance, "assurance_policy": assurance_policy,
+        }
     if item["phase"] == "ARCHIVED":
-        return {"kind": "complete", "requirement_guid": item["guid"], "assurance": assurance}
+        return {
+            "kind": "complete", "requirement_guid": item["guid"],
+            "assurance": assurance, "assurance_policy": assurance_policy,
+        }
     if item["phase"] == "READY_TO_IMPLEMENT":
         return {
             "kind": "wait_user",
@@ -1195,6 +1251,7 @@ def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[
             "question": "Confirm that the implementer may modify product code.",
             "requirement_guid": item["guid"],
             "assurance": assurance,
+            "assurance_policy": assurance_policy,
         }
     role = SPAWN_ROLES[item["phase"]]
     return {
@@ -1204,6 +1261,7 @@ def next_action(state_or_path: dict[str, Any] | str | os.PathLike[str]) -> dict[
         "requirement_guid": item["guid"],
         "directory": item["directory"],
         "assurance": assurance,
+        "assurance_policy": assurance_policy,
     }
 
 
@@ -1221,7 +1279,7 @@ def transition(
     _require_operation_access(state, guid, operation_id)
     if item["tier"] == "UNCLASSIFIED":
         raise ValueError("requirement tier must be classified before transition")
-    phases = TIER_PATHS[item["tier"]]
+    phases = _effective_tier_path(item)
     current_index = phases.index(item["phase"])
     if target_phase not in phases or phases.index(target_phase) != current_index + 1:
         raise ValueError(f"illegal transition from {item['phase']} to {target_phase} for tier {item['tier']}")
@@ -1260,7 +1318,7 @@ def rollback(
     state = load_state(path)
     _require_operation_access(state, guid, operation_id)
     item = _find_requirement(state, guid)
-    phases = TIER_PATHS[item["tier"]]
+    phases = _effective_tier_path(item)
     if target_phase not in phases or phases.index(target_phase) >= phases.index(item["phase"]):
         raise ValueError(f"rollback target {target_phase} is not earlier than {item['phase']}")
     previous = item["phase"]

@@ -366,6 +366,72 @@ class ConcordStateRuntimeTests(unittest.TestCase):
                 if phase == "READY_TO_IMPLEMENT":
                     self.assertEqual("DP3", action["decision_point"])
 
+    def test_assurance_changes_m_tier_plan_review_path(self):
+        guid, written = self._write_requirement("M")
+        written["requirements"][0]["phase"] = "TECHNICAL_PLAN"
+        written["requirements"][0]["assurance"] = {
+            "mode": "light",
+            "source": "auto",
+            "reason": "低风险",
+        }
+        self.runtime.write_state(self.state_path, written, expected_revision=1)
+
+        ready = self.runtime.transition(
+            self.state_path, guid, "READY_TO_IMPLEMENT", expected_revision=2
+        )
+        self.assertEqual("READY_TO_IMPLEMENT", ready["requirements"][0]["phase"])
+
+        strict_state = self.runtime.initial_state()
+        strict_item = self.runtime.new_requirement("Strict M", "M", "docs/concord/0002_Strict_M_M")
+        strict_item["phase"] = "TECHNICAL_PLAN"
+        strict_item["assurance"] = {
+            "mode": "strict",
+            "source": "auto",
+            "reason": "涉及公共 API",
+        }
+        strict_state["requirements"].append(strict_item)
+        strict_state["focus_requirement"] = strict_item["guid"]
+        strict_written = self.runtime.write_state(self.state_path, strict_state, expected_revision=3)
+
+        with self.assertRaisesRegex(ValueError, "illegal transition"):
+            self.runtime.transition(
+                self.state_path,
+                strict_item["guid"],
+                "READY_TO_IMPLEMENT",
+                expected_revision=strict_written["revision"],
+            )
+
+        reviewed = self.runtime.transition(
+            self.state_path,
+            strict_item["guid"],
+            "PLAN_REVIEW",
+            expected_revision=strict_written["revision"],
+        )
+        self.assertEqual("PLAN_REVIEW", reviewed["requirements"][0]["phase"])
+        self.assertEqual("plan-reviewer", self.runtime.next_action(reviewed)["role"])
+
+    def test_next_action_reports_assurance_policy(self):
+        _, written = self._write_requirement("M")
+        written["requirements"][0]["assurance"] = {
+            "mode": "light",
+            "source": "auto",
+            "reason": "低风险",
+        }
+        light_action = self.runtime.next_action(written)
+        self.assertEqual("brief", light_action["assurance_policy"]["report_style"])
+        self.assertEqual("single", light_action["assurance_policy"]["reviewer_pool"])
+        self.assertFalse(light_action["assurance_policy"]["plan_review_required"])
+
+        written["requirements"][0]["assurance"] = {
+            "mode": "strict",
+            "source": "auto",
+            "reason": "涉及公共 API",
+        }
+        strict_action = self.runtime.next_action(written)
+        self.assertEqual("evidence", strict_action["assurance_policy"]["report_style"])
+        self.assertEqual("configured_pool", strict_action["assurance_policy"]["reviewer_pool"])
+        self.assertTrue(strict_action["assurance_policy"]["plan_review_required"])
+
     def test_migrate_json_to_state_md_and_preserve_backup(self):
         json_path = self.root / ".concord" / "state.json"
         legacy = {

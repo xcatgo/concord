@@ -169,6 +169,8 @@ REQUIREMENT_CLARIFICATION -> REQUIREMENT_CONFIRMED -> TECHNICAL_PLAN
 
 Tier paths may skip phases as defined by the runtime, but role ownership and `state next-action` remain authoritative. Never improvise a role based only on prose.
 
+Assurance may change the effective route returned and enforced by the runtime. In first strict workflow differentiation, `M + strict` must pass through `PLAN_REVIEW`; `M + light` keeps the shorter `TECHNICAL_PLAN -> READY_TO_IMPLEMENT` route. L/XL already require plan review, and S remains short. Follow `state next-action.assurance_policy` for report style, reviewer pool shape, plan-review requirement, and DP4 batch expectations.
+
 ## Review Orchestration
 
 Objective facts and hard constraints take precedence over agreement. Reviewer consensus cannot override verified evidence, the intent lock, acceptance criteria, or an explicit constraint.
@@ -188,6 +190,8 @@ Pass one stable ID for every configured reviewer; this argument is mandatory. Ea
 Implementation remains serial: use one implementer at a time, including correction work triggered by review. Do not run product-code implementers in parallel.
 
 When a requirement has `assurance.mode: light`, use the assurance-aware model helper to keep reviewer pools to the first profile unless hard risks force `strict`. When it has `assurance.mode: strict`, configured reviewer arrays may be expanded. Non-review roles remain singular in both modes.
+
+Keep user-visible reporting concise in `light`: current phase, completed work, artifacts, risks, next step. In `strict`, include stronger evidence: risk signals, hard constraints, verification evidence, reviewer coverage, and remaining risks. This is a reporting and gate-strength difference, not permission to expose long internal reasoning.
 
 ## Git Confirmation
 

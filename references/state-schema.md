@@ -77,6 +77,10 @@ events: []
 
 具体 tier 可跳过部分阶段，合法相邻转换以 runtime 的 tier path 为准。
 
+保障级别会影响 M 级需求的有效路径：`M + light` 保持 `TECHNICAL_PLAN -> READY_TO_IMPLEMENT`，`M + strict` 必须经过 `PLAN_REVIEW`。L/XL 本身已经包含 `PLAN_REVIEW`；S 继续保持短路径。
+
+`state next-action` 返回当前需求的 `assurance` 以及 `assurance_policy`。`assurance_policy` 包含 `report_style`、`reviewer_pool`、`plan_review_required` 和 `dp4_batches`，主会话用它决定汇报密度和 reviewer pool 展开方式。
+
 ## Pending
 
 `pending.type` 支持：
