@@ -4,6 +4,7 @@ __pycache__/
 
 .cortexkit/
 .workbuddy/
+.worktrees/
 
 .DS_Store
 Thumbs.db
