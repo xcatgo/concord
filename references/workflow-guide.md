@@ -40,11 +40,12 @@ planner 返回并形成 DP1 后，用户只需回复“理解正确，继续”�
 主会话是唯一状态写入者。每次 `spawn_agent` 前执行：
 
 1. `state read` 和 `state next-action`，确认 GUID、角色、阶段与 revision。
-2. `state lock acquire`，锁定当前 GUID 和角色。
-3. 按模型路由 spawn，并把 GUID、需求目录、意图锁、硬约束和预期产物写入委派消息。
-4. agent 返回后校验产物；写 event；按结果写 pending、清 pending 或 transition。
-5. 所有结果处理成功后 `state lock release`。
-6. 再次调用 `state next-action`，严格执行其 `spawn`、`wait_user`、`blocked` 或 `complete` 结果。
+2. 用 `model spawn` 和当前角色、完整委派任务解析完整 spawn request；reviewer 使用保障级别对应的 request 列表。每个 request 的 `message` 都包含该模型对应的 `[Concord startup info]` 块。
+3. `state lock acquire`，锁定当前 GUID 和角色。
+4. 按模型路由 spawn，pass the returned `message` unchanged，并连同解析后的 model 和 reasoning effort 交给 `spawn_agent`；不得重建 message 或丢弃 startup info。委派消息包含 GUID、需求目录、意图锁、硬约束和预期产物。
+5. agent 返回后校验产物；写 event；按结果写 pending、清 pending 或 transition。
+6. 所有结果处理成功后 `state lock release`。
+7. 再次调用 `state next-action`，严格执行其 `spawn`、`wait_user`、`blocked` 或 `complete` 结果。
 
 每次写入都使用刚返回的 revision。agent 不写 state。若 spawn 或结果处理失败，主会话记录失败事件、必要时设置 blocked pending，然后释放锁；不得留下无解释的活动锁。
 

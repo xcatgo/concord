@@ -231,6 +231,27 @@ class CodexEntrypointSkillTests(unittest.TestCase):
                 self.assertIn("Do not edit `.concord/state.md`", text)
                 self.assertIn("docs/concord/CONCORD.md", text)
 
+    def test_all_agents_emit_injected_startup_info_first_and_once(self):
+        for role in ("planner", "plan-reviewer", "implementer", "code-reviewer", "summarizer"):
+            with self.subTest(role=role):
+                text = (ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8")
+                self.assertIn("## Startup Info", text)
+                self.assertIn("first standalone visible status message", text)
+                self.assertIn("exactly once", text)
+                self.assertIn("do not infer or alter the model", text)
+                self.assertIn(f"[Concord Info] {role} | unknown | default", text)
+
+    def test_spawn_protocol_preserves_router_startup_info_message(self):
+        for path in (
+            ROOT / "skills" / "concord" / "SKILL.md",
+            ROOT / "references" / "workflow-guide.md",
+        ):
+            with self.subTest(path=path):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("[Concord startup info]", text)
+                self.assertIn("model spawn", text)
+                self.assertIn("pass the returned `message` unchanged", text)
+
     def test_command_entrypoint_explains_natural_language_usage(self):
         text = (ROOT / "commands" / "concord.md").read_text(encoding="utf-8")
 

@@ -137,14 +137,14 @@ After planner classification and before DP1, the main session must decide and pe
 For every `state next-action` result with `kind: spawn`, the main session must:
 
 1. Read current state and verify the focused GUID, phase, revision, and absence of an active lock.
-2. Resolve the role model.
+2. Resolve the complete spawn request by calling `model spawn` with the current role and the complete delegated task, not only the role profile. For `plan-reviewer` and `code-reviewer`, use the assurance-aware request list and preserve every configured reviewer request. The returned request `message` contains the `[Concord startup info]` block for that request's resolved model.
 3. Acquire an operation lock before `spawn_agent`:
 
    ```text
    python <runtime> state lock acquire .concord/state.md <GUID> --expected-revision <REV> --owner main-session --role <ROLE> --command "<summary>"
    ```
 
-4. Call `spawn_agent` only after lock acquisition succeeds. Pass the GUID, `docs/concord/<four-digit-seq>_<localized-name>_<tier>` directory, role scope, expected artifacts, intent lock, and hard constraints.
+4. Call `spawn_agent` only after lock acquisition succeeds; pass the returned `message` unchanged together with its resolved model and reasoning effort. Do not reconstruct the task message or drop the startup info block. The delegated message must include the GUID, `docs/concord/<four-digit-seq>_<localized-name>_<tier>` directory, role scope, expected artifacts, intent lock, and hard constraints.
 5. When the agent returns, validate its result and artifacts. Append a structured event. Then apply the appropriate pending operation and/or legal phase transition through the runtime. Every write while the lock is active must pass the exact `--operation-id`; a missing or different ID is rejected. A decision point must be represented by structured `pending`; an accepted continuation clears pending before advancing. Use the fresh revision after every operation.
 6. Release the exact operation ID only after result processing is durable:
 
