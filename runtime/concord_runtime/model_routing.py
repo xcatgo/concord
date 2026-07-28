@@ -44,6 +44,16 @@ ROLE_PROMPTS = {
     "summarizer": "You are Concord summarizer. Produce concise incremental summaries of completed work and decisions.",
 }
 
+ROLE_DESCRIPTIONS = {
+    "planner": "负责澄清需求、限定范围并形成需求记录。",
+    "plan-reviewer": "负责审查技术方案、风险、硬约束和验收标准。",
+    "implementer": "负责按已确认计划实施变更并完成验证。",
+    "code-reviewer": "负责只读审查代码变更并报告有证据的发现。",
+    "summarizer": "负责整理已完成工作、验证证据和遗留风险。",
+}
+
+DEFAULT_ROLE_DESCRIPTION = "负责执行分配的 Concord 角色任务。"
+
 
 class ModelProfile:
     def __init__(
@@ -261,6 +271,20 @@ def resolve_role_profile(role: str, routing: dict[str, Any] | None = None) -> tu
     return profiles[0], warnings
 
 
+def _build_startup_info_instruction(role: str, profile: ModelProfile) -> str:
+    effort = profile.reasoning_effort or "default"
+    description = ROLE_DESCRIPTIONS.get(role, DEFAULT_ROLE_DESCRIPTION)
+    visible_info = f"[Concord Info] {role} | {profile.model} | {effort}\n{description}"
+    return (
+        "[Concord startup info]\n"
+        "Before any other action or tool call, send the following text unchanged "
+        "as your first standalone visible status message. Send it exactly once, "
+        "and do not infer or alter the model value:\n"
+        f"{visible_info}\n"
+        "[/Concord startup info]"
+    )
+
+
 def build_spawn_requests(
     role: str,
     task: str,
@@ -271,15 +295,16 @@ def build_spawn_requests(
     available = set(available_agent_types or ())
     use_role_agent = role in available
     agent_type = role if use_role_agent else "default"
-    message = task
+    base_message = task
     if not use_role_agent:
         prompt = ROLE_PROMPTS.get(role, f"You are Concord role {role}. Follow the role contract for this task.")
-        message = f"[Concord role prompt fallback: {role}]\n{prompt}\n\nTask:\n{task}"
+        base_message = f"[Concord role prompt fallback: {role}]\n{prompt}\n\nTask:\n{task}"
     requests = []
     for profile in profiles:
+        startup_info = _build_startup_info_instruction(role, profile)
         request: dict[str, Any] = {
             "agent_type": agent_type,
-            "message": message,
+            "message": f"{startup_info}\n\n{base_message}",
             **profile.to_spawn_options(),
         }
         if warnings:

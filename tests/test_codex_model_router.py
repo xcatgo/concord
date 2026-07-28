@@ -208,6 +208,53 @@ service_tier = "priority"
         self.assertIn("Review the plan.", request["message"])
         self.assertEqual("gpt-5.6-sol", request["model"])
 
+    def test_build_spawn_request_injects_resolved_startup_info(self):
+        router = load_router()
+        routing = router.normalize_json_routing(
+            {
+                "version": 1,
+                "roles": {
+                    "planner": {
+                        "model": "planner-model",
+                        "reasoning_effort": "high",
+                    }
+                },
+            }
+        )
+
+        request = router.build_spawn_request(
+            "planner",
+            "Draft the requirement.",
+            available_agent_types={"planner", "default"},
+            routing=routing,
+        )
+
+        message = request["message"]
+        self.assertIn("[Concord startup info]", message)
+        self.assertIn("[Concord Info] planner | planner-model | high", message)
+        self.assertIn("负责澄清需求、限定范围并形成需求记录。", message)
+        self.assertIn("first standalone visible status message", message)
+        self.assertIn("exactly once", message)
+        self.assertLess(message.index("[Concord startup info]"), message.index("Draft the requirement."))
+
+    def test_build_spawn_request_uses_default_for_missing_reasoning_effort(self):
+        router = load_router()
+        routing = router.normalize_json_routing(
+            {"version": 1, "roles": {"planner": {"model": "planner-model"}}}
+        )
+
+        request = router.build_spawn_request(
+            "planner",
+            "Draft the requirement.",
+            available_agent_types={"planner", "default"},
+            routing=routing,
+        )
+
+        self.assertIn(
+            "[Concord Info] planner | planner-model | default",
+            request["message"],
+        )
+
     def test_validate_model_routing_rejects_unknown_fields(self):
         router = load_router()
 
@@ -313,6 +360,66 @@ service_tier = "priority"
         self.assertEqual(["code-a", "code-b"], [item["model"] for item in requests])
         self.assertTrue(all(item["agent_type"] == "code-reviewer" for item in requests))
         self.assertEqual("code-a", request["model"])
+
+    def test_reviewer_pool_injects_each_profile_into_its_own_startup_info(self):
+        router = load_router()
+        routing = router.normalize_json_routing(self.reviewer_pool_routing())
+
+        requests = router.build_spawn_requests(
+            "code-reviewer",
+            "Review the diff.",
+            available_agent_types={"code-reviewer", "default"},
+            routing=routing,
+        )
+
+        self.assertIn("[Concord Info] code-reviewer | code-a | high", requests[0]["message"])
+        self.assertIn("[Concord Info] code-reviewer | code-b | xhigh", requests[1]["message"])
+        self.assertNotIn("code-b | xhigh", requests[0]["message"])
+        self.assertNotIn("code-a | high", requests[1]["message"])
+
+    def test_fallback_spawn_keeps_role_prompt_after_startup_info(self):
+        router = load_router()
+
+        request = router.build_spawn_request(
+            "plan-reviewer",
+            "Review the plan.",
+            available_agent_types={"default"},
+        )
+
+        message = request["message"]
+        self.assertIn("[Concord Info] plan-reviewer | gpt-5.6-sol | high", message)
+        self.assertIn("[Concord role prompt fallback: plan-reviewer]", message)
+        self.assertLess(
+            message.index("[Concord startup info]"),
+            message.index("[Concord role prompt fallback: plan-reviewer]"),
+        )
+
+    def test_unknown_role_uses_actual_fallback_model_and_generic_description(self):
+        router = load_router()
+        routing = router.normalize_json_routing(
+            {
+                "version": 1,
+                "roles": {
+                    "default": {
+                        "model": "fallback-model",
+                        "reasoning_effort": "medium",
+                    }
+                },
+            }
+        )
+
+        request = router.build_spawn_request(
+            "unknown-role",
+            "Run the assigned task.",
+            available_agent_types={"default"},
+            routing=routing,
+        )
+
+        self.assertIn(
+            "[Concord Info] unknown-role | fallback-model | medium",
+            request["message"],
+        )
+        self.assertIn("负责执行分配的 Concord 角色任务。", request["message"])
 
     def test_build_spawn_requests_for_assurance_trims_reviewer_pool_in_light_mode(self):
         router = load_router()
