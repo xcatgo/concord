@@ -786,6 +786,7 @@ def _write_state_locked(
     next_state["revision"] = current_revision + 1
     validate_state(next_state)
     _replace_state(target, next_state)
+    _sync_requirement_root_documents(target, next_state)
     return next_state
 
 
@@ -1358,6 +1359,157 @@ def _project_root_for_state(path: str | os.PathLike[str]) -> Path:
     return state_path.parent
 
 
+def _safe_markdown_filename(name: str) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name).strip().strip(".")
+    return f"{cleaned or '需求'}.md"
+
+
+def _format_optional(value: Any) -> str:
+    if value is None or value == "":
+        return "无"
+    return str(value)
+
+
+def _requirement_root_path(project_root: Path, item: dict[str, Any]) -> Path:
+    requirement_dir = (project_root / item["directory"]).resolve()
+    try:
+        requirement_dir.relative_to(project_root)
+    except ValueError as exc:
+        raise ValueError("requirement document path must stay inside the project root") from exc
+    return requirement_dir / _safe_markdown_filename(str(item["name"]))
+
+
+def _requirement_document_rows(project_root: Path, item: dict[str, Any], root_path: Path) -> list[str]:
+    requirement_dir = root_path.parent
+    if not requirement_dir.exists():
+        return ["| 无 | 当前还没有阶段文档 |"]
+    rows: list[str] = []
+    for path in sorted(requirement_dir.rglob("*.md")):
+        if path.resolve() == root_path.resolve():
+            continue
+        rel = path.relative_to(requirement_dir).as_posix()
+        rows.append(f"| `{rel}` | 阶段文档 |")
+    return rows or ["| 无 | 当前还没有阶段文档 |"]
+
+
+def _requirement_event_rows(state: dict[str, Any], item: dict[str, Any]) -> list[str]:
+    rows: list[str] = []
+    for event in state.get("events", []):
+        if event.get("requirement_guid") != item["guid"]:
+            continue
+        rows.append(
+            "| {at} | {phase} | {actor} | {action} | {summary} |".format(
+                at=_format_optional(event.get("at")),
+                phase=_format_optional(event.get("phase")),
+                actor=_format_optional(event.get("actor")),
+                action=_format_optional(event.get("action")),
+                summary=_format_optional(event.get("summary")),
+            )
+        )
+    return rows or ["| 无 | 无流转记录 | 无 | 无 | 无 |"]
+
+
+def _requirement_decision_rows(item: dict[str, Any]) -> list[str]:
+    pending = item.get("pending")
+    if not pending:
+        return ["| 无 | 当前没有待确认事项 |"]
+    if pending.get("type") == "decision":
+        return [
+            f"| {pending.get('decision_point', 'decision')} | {pending.get('question', '')} |"
+        ]
+    return [f"| {pending.get('type', 'pending')} | {pending.get('reason') or pending.get('required_action') or ''} |"]
+
+
+def _requirement_git_rows(state: dict[str, Any], item: dict[str, Any]) -> list[str]:
+    rows: list[str] = []
+    for event in state.get("events", []):
+        if event.get("requirement_guid") != item["guid"]:
+            continue
+        if event.get("action") != "git-commit-recorded":
+            continue
+        details = event.get("details") or {}
+        rows.append(
+            f"| {_format_optional(event.get('at'))} | `{_format_optional(details.get('commit_hash'))}` | {_format_optional(event.get('summary'))} |"
+        )
+    return rows or ["| 无 | 无 | 当前没有 Git 提交记录 |"]
+
+
+def _render_requirement_root_document(
+    project_root: Path,
+    state: dict[str, Any],
+    item: dict[str, Any],
+    root_path: Path,
+) -> str:
+    document_rows = "\n".join(_requirement_document_rows(project_root, item, root_path))
+    event_rows = "\n".join(_requirement_event_rows(state, item))
+    decision_rows = "\n".join(_requirement_decision_rows(item))
+    git_rows = "\n".join(_requirement_git_rows(state, item))
+    pending = item.get("pending")
+    next_step = (
+        pending.get("question")
+        if isinstance(pending, dict) and pending.get("question")
+        else "根据当前阶段继续推进。"
+    )
+    return (
+        "<!-- concord-root-document: generated -->\n"
+        f"# {item['name']}\n\n"
+        "## 目录\n\n"
+        "- [1. 当前状态](#1-当前状态)\n"
+        "- [2. 需求摘要](#2-需求摘要)\n"
+        "- [3. 文档索引](#3-文档索引)\n"
+        "- [4. 流转日志](#4-流转日志)\n"
+        "- [5. 决策记录](#5-决策记录)\n"
+        "- [6. Git 记录](#6-git-记录)\n"
+        "- [7. 备注](#7-备注)\n\n"
+        "## 1. 当前状态\n\n"
+        f"- GUID：`{item['guid']}`\n"
+        f"- 序号：`{item['seq']}`\n"
+        f"- 级别：`{item['tier']}`\n"
+        f"- 阶段：`{item['phase']}`\n"
+        f"- 工作流类型：`{item.get('workflow_type', 'standard')}`\n"
+        f"- 下一步：{next_step}\n\n"
+        "## 2. 需求摘要\n\n"
+        f"{item['name']}\n\n"
+        "## 3. 文档索引\n\n"
+        "| 文档 | 说明 |\n"
+        "|---|---|\n"
+        f"{document_rows}\n\n"
+        "## 4. 流转日志\n\n"
+        "| 时间 | 阶段 | 角色 | 动作 | 说明 |\n"
+        "|---|---|---|---|---|\n"
+        f"{event_rows}\n\n"
+        "## 5. 决策记录\n\n"
+        "| 决策点 | 内容 |\n"
+        "|---|---|\n"
+        f"{decision_rows}\n\n"
+        "## 6. Git 记录\n\n"
+        "| 时间 | Commit | 说明 |\n"
+        "|---|---|---|\n"
+        f"{git_rows}\n\n"
+        "## 7. 备注\n\n"
+        "本文件是需求目录首页，供人阅读；机器状态仍以 `.concord/state.md` 的 frontmatter 为准。\n"
+    )
+
+
+def _sync_requirement_root_documents(
+    state_path: str | os.PathLike[str],
+    state: dict[str, Any],
+) -> None:
+    project_root = _project_root_for_state(state_path).resolve()
+    for item in state.get("requirements", []):
+        root_path = _requirement_root_path(project_root, item)
+        root_path.parent.mkdir(parents=True, exist_ok=True)
+        if root_path.exists():
+            current = root_path.read_text(encoding="utf-8")
+            if not current.startswith("<!-- concord-root-document: generated -->"):
+                continue
+        root_path.write_text(
+            _render_requirement_root_document(project_root, state, item, root_path),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+
 def _summary_slug(title: str) -> str:
     return title.strip().lower().replace(" ", "-")
 
@@ -1375,7 +1527,7 @@ def _append_commit_to_summary(
     message: str,
 ) -> None:
     project_root = _project_root_for_state(state_path).resolve()
-    summary_path = (project_root / item["directory"] / "05总结" / "00需求总结.md").resolve()
+    summary_path = (project_root / item["directory"] / "04总结" / "00需求总结.md").resolve()
     try:
         summary_path.relative_to(project_root)
     except ValueError as exc:

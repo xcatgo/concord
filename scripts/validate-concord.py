@@ -32,6 +32,18 @@ PROTOCOL_TEXT_FILES = (
     Path("INSTALL.md"),
 )
 
+REQUIREMENT_DIR_PATTERN = re.compile(r"^\d{4}_(.+)_(?:UNCLASSIFIED|S|M|L|XL)$")
+NUMBERED_DOC_PATTERN = re.compile(r"^\d{2}[^\\/]+\.md$")
+NUMBERED_SECTION_PATTERN = re.compile(r"^\d{2}[^\\/]+$")
+GENERIC_ENGLISH_DOC_NAMES = {
+    "requirement.md",
+    "requirements.md",
+    "plan.md",
+    "todo.md",
+    "summary.md",
+    "review.md",
+}
+
 
 def iter_markdown_files(root: Path):
     for path in root.rglob("*.md"):
@@ -140,12 +152,48 @@ def check_git_trailer_scan(root: Path) -> list[str]:
     return findings
 
 
+def check_requirement_artifact_structure(root: Path) -> list[str]:
+    findings: list[str] = []
+    base = root / "docs" / "concord"
+    if not base.exists():
+        return findings
+    for requirement_dir in sorted(path for path in base.iterdir() if path.is_dir()):
+        rel_dir = requirement_dir.relative_to(root)
+        match = REQUIREMENT_DIR_PATTERN.fullmatch(requirement_dir.name)
+        if not match:
+            continue
+        display_name = match.group(1)
+        root_doc = requirement_dir / f"{display_name}.md"
+        if not root_doc.exists():
+            findings.append(f"{rel_dir}: missing requirement root document {display_name}.md")
+        for child in sorted(requirement_dir.iterdir()):
+            rel = child.relative_to(root)
+            if child.is_dir():
+                if not NUMBERED_SECTION_PATTERN.fullmatch(child.name):
+                    findings.append(f"{rel}: section directory must be two-digit number plus name")
+                for doc in sorted(child.rglob("*.md")):
+                    if doc.name.lower() in GENERIC_ENGLISH_DOC_NAMES:
+                        findings.append(f"{doc.relative_to(root)}: generic English document name is not allowed")
+                    if not NUMBERED_DOC_PATTERN.fullmatch(doc.name):
+                        findings.append(f"{doc.relative_to(root)}: document name must be two-digit number plus name")
+                continue
+            if child.suffix.lower() != ".md":
+                continue
+            if child.name == f"{display_name}.md":
+                continue
+            if child.name.lower() in GENERIC_ENGLISH_DOC_NAMES:
+                findings.append(f"{rel}: generic English document name is not allowed")
+            findings.append(f"{rel}: top-level requirement document must be the root document or live in a numbered section")
+    return findings
+
+
 def run_all(root: Path) -> list[str]:
     findings: list[str] = []
     findings.extend(check_markdown_links(root))
     findings.extend(check_legacy_state_schema(root))
     findings.extend(check_legacy_protocol_text(root))
     findings.extend(check_git_trailer_scan(root))
+    findings.extend(check_requirement_artifact_structure(root))
     return findings
 
 

@@ -63,6 +63,7 @@ Initialization creates only:
 - `.concord/config.local.json` when machine-local values exist
 - `docs/concord/CONCORD.md`
 - the focused requirement directory under `docs/concord/<four-digit-seq>_<localized-name>_<tier>/`
+- the requirement root document `<requirement-name>.md` inside the focused requirement directory
 
 Before filling `docs/concord/CONCORD.md`, scan the real repository: manifests and build files, source layout, test layout, developer scripts, dependency declarations, existing conventions, and relevant documentation. Populate every applicable section with observed facts. Never leave the distributed template unchanged or retain empty placeholder rows as project documentation.
 
@@ -225,7 +226,7 @@ Reviewer duties:
 
 For maintenance packages, `state next-action` is batch-aware. A focused requirement with open backlog items but no frozen batch returns `wait_user` with `decision_point: BATCH_FREEZE` and a `proposed_batch`. A focused requirement with a frozen batch at `READY_TO_IMPLEMENT` returns `spawn implementer` for that batch. After `state maintenance batch complete`, the requirement returns to `READY_TO_IMPLEMENT` and waits for the user to continue with another batch, add more discoveries, or summarize. The workflow must freeze the batch and must not silently expand it.
 
-Every generated phase document must start with a title/frontmatter followed by `## 目录` before substantive content. The body must use stable numbered sections and stable item IDs for cross-stage references: `REQ-001` for requirements, `SCOPE-001` for scope items, `NONGOAL-001` for non-goals, `CONSTRAINT-001` for hard constraints, `AC-001` for acceptance criteria, `RISK-001` for risks, `TASK-001` for implementation tasks, `Q-001` for open questions, and `FINDING-001` for review findings.
+Every generated phase document must start with a title/frontmatter followed by `## 目录` before substantive content. The body must use stable numbered sections. Stable item IDs are optional tracking aids, not mandatory decoration: prefer `AC-001` for acceptance criteria, `TASK-001` for implementation tasks, and `FINDING-001` for review findings; use `REQ-001`, `SCOPE-001`, `NONGOAL-001`, `CONSTRAINT-001`, `RISK-001`, and `Q-001` only when the item needs later cross-stage reference.
 
 ## Review Orchestration
 
@@ -282,5 +283,7 @@ At a decision point, set structured decision pending and return the exact questi
 ## Project And Requirement Documents
 
 `docs/concord/CONCORD.md` is the project-level archive. Requirement artifacts live at `docs/concord/<four-digit-seq>_<localized-name>_<tier>/...`. GUID is the immutable identity used for state, delegation, events, and commit association; the directory name is mutable display metadata. The sequence is allocated by `state requirement next-seq`, starts at `0000` for an empty project, and is always four digits, for example `0000_统一签章Java调用_L`; `001_unified_signature_java_L` is invalid when the configured language is `cn`.
+
+Every requirement directory must contain a root document named `<requirement-name>.md`. This document is a human-facing index and flow log, not machine state. Other requirement Markdown artifacts must be grouped in numbered section directories such as `00需求`, `01规划`, `02实施`, `03审查`, and `04总结`; files inside those sections must use two-digit filenames plus clear Chinese names, starting at `00`, for example `00需求/01需求澄清.md`. Generic English names such as `requirement.md` are invalid when `language: cn`.
 
 If an implementation needs an external project, first read its shareable declaration in `docs/concord/CONCORD.md`, resolve the key through merged project configuration, and read the external source in place. Do not copy it into the current repository and do not write absolute local paths into committed documents.

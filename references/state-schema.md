@@ -169,7 +169,7 @@ Batch 规则：
   action: requirement-drafted
   summary: 已生成需求确认文档
   artifacts:
-    - docs/concord/0000_批量导入用户_L/00需求/02_需求确认.md
+    - docs/concord/0000_批量导入用户_L/00需求/02需求确认.md
 ```
 
 事件是审计记录，不替代需求条目当前状态。

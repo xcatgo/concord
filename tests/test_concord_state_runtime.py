@@ -74,6 +74,20 @@ class ConcordStateRuntimeTests(unittest.TestCase):
         self.assertEqual("Demo", self.runtime.load_state(self.state_path)["requirements"][0]["name"])
         self.assertIsNone(self.runtime.load_state(self.state_path)["requirements"][0]["assurance"])
 
+    def test_write_state_creates_requirement_root_document(self):
+        guid, written = self._write_requirement("S")
+        requirement = written["requirements"][0]
+
+        root_doc = self.root / requirement["directory"] / "Demo.md"
+        text = root_doc.read_text(encoding="utf-8")
+
+        self.assertEqual(guid, requirement["guid"])
+        self.assertIn("<!-- concord-root-document: generated -->", text)
+        self.assertIn("# Demo", text)
+        self.assertIn("## 目录", text)
+        self.assertIn("## 3. 文档索引", text)
+        self.assertIn("## 4. 流转日志", text)
+
     def test_next_requirement_seq_starts_at_zero_and_increments(self):
         state = self.runtime.initial_state()
 
@@ -606,7 +620,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
             commit_hash="b" * 40,
         )
 
-        summary_path = self.root / requirement["directory"] / "05总结" / "00需求总结.md"
+        summary_path = self.root / requirement["directory"] / "04总结" / "00需求总结.md"
         summary = summary_path.read_text(encoding="utf-8")
         self.assertEqual("COMPLETED", recorded["requirements"][0]["phase"])
         self.assertIn("## 目录", summary)
@@ -635,7 +649,7 @@ class ConcordStateRuntimeTests(unittest.TestCase):
             "question": "确认提交？",
         }
         self.runtime.write_state(self.state_path, written, expected_revision=1)
-        summary_path = self.root / requirement["directory"] / "05总结" / "00需求总结.md"
+        summary_path = self.root / requirement["directory"] / "04总结" / "00需求总结.md"
 
         with self.assertRaisesRegex(ValueError, "revision conflict"):
             self.runtime.record_git_commit(

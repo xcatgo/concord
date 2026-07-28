@@ -108,6 +108,38 @@ class ValidateConcordTests(unittest.TestCase):
         self.assertEqual(1, len(findings))
         self.assertIn("0002-batch-compress", findings[0])
 
+    def test_validates_requirement_artifact_structure(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = root / "docs" / "concord" / "0000_批量导入用户_S"
+            (req / "00需求").mkdir(parents=True)
+            (req / "批量导入用户.md").write_text("# 批量导入用户\n", encoding="utf-8")
+            (req / "00需求" / "00原始需求.md").write_text("# 原始需求\n", encoding="utf-8")
+
+            findings = validator.check_requirement_artifact_structure(root)
+
+        self.assertEqual([], findings)
+
+    def test_detects_unstructured_requirement_artifacts(self):
+        validator = load_validator()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = root / "docs" / "concord" / "0000_批量导入用户_S"
+            bad_section = req / "需求"
+            bad_section.mkdir(parents=True)
+            (req / "requirement.md").write_text("# bad\n", encoding="utf-8")
+            (bad_section / "original.md").write_text("# bad\n", encoding="utf-8")
+
+            findings = validator.check_requirement_artifact_structure(root)
+
+        self.assertEqual(5, len(findings))
+        self.assertTrue(any("missing requirement root document" in item for item in findings))
+        self.assertTrue(any("generic English document name" in item for item in findings))
+        self.assertTrue(any("top-level requirement document" in item for item in findings))
+        self.assertTrue(any("section directory must be two-digit" in item for item in findings))
+        self.assertTrue(any("document name must be two-digit" in item for item in findings))
+
 
 if __name__ == "__main__":
     unittest.main()

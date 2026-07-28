@@ -165,6 +165,8 @@ docs/concord/<four-digit-seq>_<localized-name>_<tier>/
 
 The actual directory name uses a four-digit sequence allocated by `state requirement next-seq` and the configured document language, for example `docs/concord/0000_统一签章Java调用_L/` for the first requirement when `language` is `cn`. Chinese projects must use Chinese requirement display names and directory display segments, while real technical tokens such as `Java`, `API`, `OFD`, and `SDK` may remain English. GUID is the stable identity for state, delegation, events, and commit association. The directory name is display metadata. Concord does not create a second project metadata document.
 
+Each requirement directory must contain a root document named `<requirement-name>.md`. It is the human-facing home page for status, document index, flow log, decisions, and Git records; machine state remains in `.concord/state.md`. Other requirement documents must live under numbered section directories with two-digit filenames, such as `00需求/01需求澄清.md`, `01规划/00技术计划.md`, and `04总结/00需求总结.md`. With `language: cn`, generic English names such as `requirement.md` are invalid.
+
 ## External Projects
 
 Shareable external-project names, keys, types, and purposes are recorded in `docs/concord/CONCORD.md`. Absolute paths stay only in `.concord/config.local.json`. Concord resolves and reads external source in place; it does not copy another project into the current repository.

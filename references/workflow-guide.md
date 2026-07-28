@@ -16,7 +16,7 @@ planner 返回并形成 DP1 后，用户只需回复“理解正确，继续”�
 
 ## 初始化
 
-初始化创建 `.concord/state.md`、共享 `.concord/config.json`、必要时的本机 `.concord/config.local.json`、`docs/concord/CONCORD.md` 和需求目录。不创建其他项目元数据文件。
+初始化创建 `.concord/state.md`、共享 `.concord/config.json`、必要时的本机 `.concord/config.local.json`、`docs/concord/CONCORD.md`、需求目录和需求根文档 `<需求名>.md`。不创建其他项目元数据文件。
 
 生成 `CONCORD.md` 前必须扫描真实项目：依赖清单、构建文件、源码和测试目录、脚本、现有说明及编码约定。模板中的项目简介、目标与边界、技术栈、依赖库、核心模块、开发命令、编码规范与约束等必须填入真实内容，不能把空模板原样留在项目里。
 
@@ -96,7 +96,7 @@ DP 必须写为 structured pending 并停下等待。用户用普通自然语言
 
 ## 文档与意图锁
 
-项目档案是 `docs/concord/CONCORD.md`。需求目录是 `docs/concord/<four-digit-seq>_<localized-name>_<tier>/`，其中 `<four-digit-seq>_<localized-name>_<tier>` 来自 state 中 focus GUID 对应的需求条目，不能把 GUID 当文件夹名。序号固定四位；目录展示名遵循 `.concord/config.json` 的 `language`，`cn` 下必须使用中文需求名和中文目录展示名，真实技术 token 如 `Java`、`API`、`OFD`、`SDK` 可以保留。
+项目档案是 `docs/concord/CONCORD.md`。需求目录是 `docs/concord/<four-digit-seq>_<localized-name>_<tier>/`，其中 `<four-digit-seq>_<localized-name>_<tier>` 来自 state 中 focus GUID 对应的需求条目，不能把 GUID 当文件夹名。序号固定四位；目录展示名遵循 `.concord/config.json` 的 `language`，`cn` 下必须使用中文需求名和中文目录展示名，真实技术 token 如 `Java`、`API`、`OFD`、`SDK` 可以保留。需求目录第一层必须有 `<需求名>.md` 根文档；其他 Markdown 产物必须放入两位序号分类目录，文件名使用两位序号加清晰中文名，例如 `00需求/01需求澄清.md`。
 
 技术方案顶部必须有意图锁。implementer 开工前读取它；任何偏离意图锁的顺手重构或扩展必须停下并回报。
 

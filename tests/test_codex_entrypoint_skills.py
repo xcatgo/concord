@@ -121,20 +121,12 @@ class CodexEntrypointSkillTests(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertIn("## 目录", text)
 
-        for path in (
-            ROOT / "agents" / "planner.md",
-            ROOT / "agents" / "plan-reviewer.md",
-            ROOT / "agents" / "implementer.md",
-            ROOT / "agents" / "code-reviewer.md",
-            ROOT / "agents" / "summarizer.md",
-            ROOT / "references" / "requirement-doc-template.md",
-        ):
-            with self.subTest(numbered_content=path):
-                text = path.read_text(encoding="utf-8")
-                self.assertRegex(text, r"(REQ-001|AC-001|TASK-001|FINDING-001)")
+        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Stable item IDs are optional tracking aids", skill)
+        self.assertIn("prefer `AC-001`", skill)
+        self.assertIn("use `REQ-001`", skill)
 
         summarizer = (ROOT / "agents" / "summarizer.md").read_text(encoding="utf-8")
-        skill = (ROOT / "skills" / "concord" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("commit hash", summarizer)
         self.assertIn("do not list committed files", summarizer)
         self.assertIn("summary document", skill)

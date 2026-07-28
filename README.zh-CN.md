@@ -172,6 +172,8 @@ docs/concord/<four-digit-seq>_<localized-name>_<tier>/
 
 实际目录名使用 runtime `state requirement next-seq` 分配的四位序号和配置语言下的需求展示名；空项目首个需求从 `0000` 开始，例如 `docs/concord/0000_统一签章Java调用_L/`。`language: cn` 时需求名和目录展示名应为中文，允许保留 `Java`、`API`、`OFD`、`SDK` 等真实技术词；`001_unified_signature_java_L` 这类三位序号和纯英文 slug 会被 runtime 拒绝。GUID 是状态、委派、事件和 commit 关联的稳定身份；目录名只是展示信息。Concord 不创建第二份项目元数据文档。
 
+每个需求目录第一层必须包含需求根文档 `<需求名>.md`，用于给人阅读需求状态、文档索引、流转日志、决策记录和 Git 记录；机器状态仍以 `.concord/state.md` 为准。其他需求文档必须放入带两位序号的分类目录，例如 `00需求/01需求澄清.md`、`01规划/00技术计划.md`、`04总结/00需求总结.md`。`language: cn` 时，`requirement.md` 这类英文通用文件名不符合规范。
+
 ## 外部项目
 
 可分享的外部项目名称、引用键、类型和用途写入 `docs/concord/CONCORD.md`；绝对路径只写入 `.concord/config.local.json`。Concord 在原位置解析并读取外部源码，不把外部项目复制到当前仓库。
